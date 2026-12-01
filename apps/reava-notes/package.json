@@ -1,0 +1,12 @@
+{
+  "name": "@reava/notes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/NotesApp.tsx",
+  "scripts": {
+    "dev": "vite --port 5172",
+    "build": "vite build",
+    "preview": "vite preview --port 4172"
+  }
+}

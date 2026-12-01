@@ -1,0 +1,12 @@
+{
+  "name": "@reava/office",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/OfficeApp.tsx",
+  "scripts": {
+    "dev": "vite --port 5171",
+    "build": "vite build",
+    "preview": "vite preview --port 4171"
+  }
+}

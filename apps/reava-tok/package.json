@@ -1,0 +1,12 @@
+{
+  "name": "@reava/tok",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/TokApp.tsx",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  }
+}

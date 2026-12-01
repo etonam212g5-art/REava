@@ -1,0 +1,10 @@
+{
+  "name": "REava Notes Mobile",
+  "short_name": "REava Notes",
+  "description": "Carnet automatique, dictée vocale et appel vidéo avec notes IA sur téléphone.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "orientation": "portrait"
+}

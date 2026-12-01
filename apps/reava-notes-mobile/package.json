@@ -1,0 +1,12 @@
+{
+  "name": "@reava/notes-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/NotesMobileApp.tsx",
+  "scripts": {
+    "dev": "vite --port 5175 --host",
+    "build": "vite build",
+    "preview": "vite preview --port 4175 --host"
+  }
+}

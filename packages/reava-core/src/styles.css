@@ -1,0 +1,128 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --reava-bg: #f8fafc;
+  --reava-surface: #ffffff;
+  --reava-surface-2: #f1f5f9;
+  --reava-border: #e2e8f0;
+  --reava-text: #0f172a;
+  --reava-text-muted: #64748b;
+  --reava-accent: #4f46e5;
+  --reava-accent-2: #0ea5e9;
+}
+
+.dark {
+  --reava-bg: #070b14;
+  --reava-surface: #0f172a;
+  --reava-surface-2: #1e293b;
+  --reava-border: #1e293b;
+  --reava-text: #f8fafc;
+  --reava-text-muted: #94a3b8;
+  --reava-accent: #6366f1;
+  --reava-accent-2: #38bdf8;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--reava-bg);
+  color: var(--reava-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* TipTap Word Document Styling */
+.reava-doc-editor .ProseMirror {
+  outline: none;
+  min-height: 760px;
+  line-height: 1.65;
+  font-size: 15px;
+}
+.reava-doc-editor .ProseMirror h1 {
+  font-size: 2rem;
+  font-weight: 800;
+  margin-top: 1.25rem;
+  margin-bottom: 0.75rem;
+  line-height: 1.2;
+}
+.reava-doc-editor .ProseMirror h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+}
+.reava-doc-editor .ProseMirror h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  margin-top: 0.85rem;
+  margin-bottom: 0.4rem;
+}
+.reava-doc-editor .ProseMirror p {
+  margin-bottom: 0.65rem;
+}
+.reava-doc-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.reava-doc-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.reava-doc-editor .ProseMirror blockquote {
+  border-left: 4px solid #6366f1;
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: var(--reava-text-muted);
+  font-style: italic;
+}
+.reava-doc-editor .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+}
+.reava-doc-editor .ProseMirror th,
+.reava-doc-editor .ProseMirror td {
+  border: 1px solid #cbd5e1;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.reava-doc-editor .ProseMirror th {
+  background: rgba(99, 102, 241, 0.1);
+  font-weight: 600;
+}
+.reava-doc-editor .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.reava-doc-editor .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

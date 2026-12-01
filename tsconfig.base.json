@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@reava/core": ["packages/reava-core/src/index.ts"],
+      "@reava/core/*": ["packages/reava-core/src/*"],
+      "@reava/office": ["apps/reava-office/src/OfficeApp.tsx"],
+      "@reava/notes": ["apps/reava-notes/src/NotesApp.tsx"],
+      "@reava/notes-mobile": ["apps/reava-notes-mobile/src/NotesMobileApp.tsx"],
+      "@reava/tok": ["apps/reava-tok/src/TokApp.tsx"],
+      "@reava/pitch": ["apps/reava-pitch/src/PitchApp.tsx"]
+    }
+  }
+}

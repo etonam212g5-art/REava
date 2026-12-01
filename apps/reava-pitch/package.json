@@ -1,0 +1,12 @@
+{
+  "name": "@reava/pitch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/PitchApp.tsx",
+  "scripts": {
+    "dev": "vite --port 5174",
+    "build": "vite build",
+    "preview": "vite preview --port 4174"
+  }
+}
