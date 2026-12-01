@@ -22,6 +22,7 @@
     "build:notes-mobile": "npm run build --workspace=apps/reava-notes-mobile",
     "build:tok": "npm run build --workspace=apps/reava-tok",
     "build:pitch": "npm run build --workspace=apps/reava-pitch",
+    "test": "node --test tests/reava.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.base.json"
   },
   "dependencies": {

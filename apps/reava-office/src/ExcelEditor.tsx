@@ -83,6 +83,7 @@ function evaluateCell(
 
   const getNum = (id: string): number => {
     const v = evaluateCell(id.toUpperCase(), cells, new Set(visited));
+    if (v === '#CYCLE!') throw new Error('CYCLE');
     const n = Number(v);
     return Number.isNaN(n) ? 0 : n;
   };
@@ -129,7 +130,8 @@ function evaluateCell(
       return Math.round(result * 10000) / 10000;
     }
     return '#ERR!';
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'CYCLE') return '#CYCLE!';
     return '#ERR!';
   }
 }
