@@ -192,7 +192,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       {/* Phone Frame on desktop, full edge-to-edge 100dvh on real phones */}
       <div className="w-full h-full sm:max-w-[430px] sm:max-h-[860px] sm:rounded-[34px] sm:border-4 sm:border-slate-800 bg-slate-950 text-white flex flex-col overflow-hidden shadow-2xl relative">
         {/* Top Mobile Bar */}
-        <header className="px-4 pt-3 pb-2.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <header className="px-4 pt-safe pb-2.5 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 flex items-center justify-between shrink-0">
           {openNote ? (
             <button onClick={() => setOpenNoteId(null)} className="inline-flex items-center gap-1 text-sm font-bold text-cyan-400 min-h-[40px]">
               <ChevronLeft className="w-5 h-5" /> Notes
@@ -430,8 +430,8 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
           </ReavaErrorBoundary>
         </main>
 
-        {/* Bottom Thumb-Zone Navigation (48px+ targets) */}
-        <nav className="absolute bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-2 flex items-center justify-around">
+        {/* Bottom Thumb-Zone Navigation (48px+ targets + safe-area + haptics) */}
+        <nav className="absolute bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 pt-2 pb-safe flex items-center justify-around">
           {[
             { id: 'notes', label: 'Notes', icon: <BookOpen className="w-5 h-5" /> },
             { id: 'voice', label: 'Dicter', icon: <Mic className="w-5 h-5" /> },
@@ -441,6 +441,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
             <button
               key={item.id}
               onClick={() => {
+                navigator.vibrate?.(12);
                 setTab(item.id as 'notes' | 'voice' | 'call' | 'settings');
                 setOpenNoteId(null);
               }}

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import PptxGenJS from 'pptxgenjs';
 import {
   Presentation, Plus, Trash2, Play, Download, ChevronLeft, ChevronRight, X, Type, Square, Sparkles
 } from 'lucide-react';
@@ -128,6 +127,7 @@ export function PowerPointEditor() {
   };
 
   const handleExportPptx = async () => {
+    const { default: PptxGenJS } = await import('pptxgenjs');
     const pptx = new PptxGenJS();
     pptx.layout = 'LAYOUT_16x9';
     pptx.title = deckTitle;

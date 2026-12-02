@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { FileText, Table2, Presentation, Sparkles } from 'lucide-react';
+import React, { Suspense, lazy, useState } from 'react';
+import { FileText, Table2, Presentation, Sparkles, Loader2 } from 'lucide-react';
 import { ReavaLogo, ThemeToggle, AISettingsModal, ReavaErrorBoundary } from '@reava/core';
-import { WordEditor } from './WordEditor';
-import { ExcelEditor } from './ExcelEditor';
-import { PowerPointEditor } from './PowerPointEditor';
+
+const WordEditor = lazy(() => import('./WordEditor').then((m) => ({ default: m.WordEditor })));
+const ExcelEditor = lazy(() => import('./ExcelEditor').then((m) => ({ default: m.ExcelEditor })));
+const PowerPointEditor = lazy(() => import('./PowerPointEditor').then((m) => ({ default: m.PowerPointEditor })));
 
 type OfficeTab = 'word' | 'excel' | 'powerpoint';
 
@@ -55,9 +56,18 @@ export function OfficeApp({ embedded = false, initialTab = 'word' }: { embedded?
 
       <main className="flex-1 overflow-hidden">
         <ReavaErrorBoundary moduleName="REava Office">
-          {tab === 'word' && <WordEditor />}
-          {tab === 'excel' && <ExcelEditor />}
-          {tab === 'powerpoint' && <PowerPointEditor />}
+          <Suspense
+            fallback={
+              <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-slate-400">
+                <Loader2 className="w-7 h-7 animate-spin text-indigo-500" />
+                <span className="text-xs font-semibold">Chargement de l’éditeur...</span>
+              </div>
+            }
+          >
+            {tab === 'word' && <WordEditor />}
+            {tab === 'excel' && <ExcelEditor />}
+            {tab === 'powerpoint' && <PowerPointEditor />}
+          </Suspense>
         </ReavaErrorBoundary>
       </main>
 

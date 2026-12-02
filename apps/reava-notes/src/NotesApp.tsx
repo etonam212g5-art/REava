@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Peer from 'peerjs';
+import type Peer from 'peerjs';
 import {
   BookOpen, Video, VideoOff, Mic, MicOff, MonitorUp, PhoneCall, PhoneOff, Sparkles, Plus,
   Search, Pin, Trash2, CheckCircle2, Circle, Download, Copy, Check, Wand2, Radio, Settings
@@ -185,7 +185,8 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
     }
 
     try {
-      const peer = new Peer();
+      const { default: PeerCtor } = await import('peerjs');
+      const peer = new PeerCtor();
       peerRef.current = peer;
       peer.on('open', (id) => {
         setMyPeerId(id);

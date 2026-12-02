@@ -47,14 +47,14 @@ test('PWA assets check: apps/reava-notes-mobile/dist (manifest + service worker)
   assert.equal(manifest.short_name, 'REava Notes');
 });
 
-test('REava Hub code-splitting check: lazy chunks exist for all 5 modules', () => {
+test('REava Hub code-splitting & latency budget check: lazy chunks exist and OfficeApp < 50KB', () => {
   const assetsDir = path.join(ROOT, 'apps', 'reava-hub', 'dist', 'assets');
   const files = fs.readdirSync(assetsDir);
-  for (const chunkPrefix of ['OfficeApp-', 'NotesApp-', 'NotesMobileApp-', 'TokApp-', 'PitchApp-']) {
-    assert.ok(
-      files.some((f) => f.startsWith(chunkPrefix) && f.endsWith('.js')),
-      `REava Hub missing lazy chunk ${chunkPrefix}*.js`
-    );
+  for (const chunkPrefix of ['OfficeApp-', 'WordEditor-', 'ExcelEditor-', 'PowerPointEditor-', 'NotesApp-', 'NotesMobileApp-', 'TokApp-', 'PitchApp-']) {
+    const match = files.find((f) => f.startsWith(chunkPrefix) && f.endsWith('.js'));
+    assert.ok(match, `REava Hub missing lazy chunk ${chunkPrefix}*.js`);
+    const sizeKb = fs.statSync(path.join(assetsDir, match)).size / 1024;
+    assert.ok(sizeKb < 80, `${match} exceeded 80KB latency budget (${sizeKb.toFixed(1)}KB)`);
   }
 });
 

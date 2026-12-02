@@ -186,8 +186,9 @@ function TokCard({
             muted={muted}
             loop
             playsInline
+            preload="metadata"
             onError={() => setVideoError(true)}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover will-change-transform"
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center">

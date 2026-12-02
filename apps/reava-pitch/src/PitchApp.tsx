@@ -388,8 +388,14 @@ export function PitchApp({ embedded = false }: { embedded?: boolean }) {
                       ))}
                     </div>
                   </div>
-                  <div className={`text-6xl font-mono font-black text-center py-4 ${secondsLeft < 30 ? 'text-rose-500 animate-pulse' : 'text-white'}`}>
+                  <div className={`text-6xl font-mono font-black reava-tabular text-center py-4 ${secondsLeft < 30 ? 'text-rose-500 animate-pulse' : 'text-white'}`}>
                     {fmtTime(secondsLeft)}
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-500 ${secondsLeft < 30 ? 'bg-rose-500' : 'bg-gradient-to-r from-amber-400 to-indigo-500'}`}
+                      style={{ width: `${Math.max(0, Math.min(100, (secondsLeft / (pitchMinutes * 60)) * 100))}%` }}
+                    />
                   </div>
                   <div className="flex justify-center gap-3">
                     <button
@@ -439,8 +445,14 @@ export function PitchApp({ embedded = false }: { embedded?: boolean }) {
                       </button>
                     </div>
 
-                    <div className={`text-5xl font-mono font-black text-center py-2 ${shotClock <= 10 ? 'text-rose-500 animate-pulse' : 'text-cyan-400'}`}>
+                    <div className={`text-5xl font-mono font-black reava-tabular text-center py-2 ${shotClock <= 10 ? 'text-rose-500 animate-pulse' : 'text-cyan-400'}`}>
                       00:{String(shotClock).padStart(2, '0')}
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-500 ${shotClock <= 10 ? 'bg-rose-500' : 'bg-gradient-to-r from-cyan-400 to-violet-500'}`}
+                        style={{ width: `${Math.max(0, Math.min(100, (shotClock / 45) * 100))}%` }}
+                      />
                     </div>
 
                     <div className="p-4 rounded-xl bg-slate-950 border border-violet-500/30 space-y-2">

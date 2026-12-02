@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import {
   Table2, Download, Upload, Plus, Bold, Italic, BarChart3, Calculator, Percent, Euro, Trash2
@@ -209,6 +207,14 @@ export function ExcelEditor() {
   const activeSheet = sheets.find((s) => s.id === activeSheetId) || sheets[0];
   const currentCell = activeSheet.cells[selectedCell] || { raw: '' };
 
+  const evaluatedMap = useMemo(() => {
+    const map: Record<string, string | number> = {};
+    for (const ref of Object.keys(activeSheet.cells)) {
+      map[ref] = evaluateCell(ref, activeSheet.cells);
+    }
+    return map;
+  }, [activeSheet.cells]);
+
   const updateCell = (ref: string, raw: string) => {
     const next = sheets.map((s) =>
       s.id === activeSheet.id
@@ -256,6 +262,10 @@ export function ExcelEditor() {
   const chartKeys = chartData.length ? Object.keys(chartData[0]).filter((k) => k !== 'name') : [];
 
   const handleExportXlsx = async () => {
+    const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+      import('exceljs'),
+      import('file-saver'),
+    ]);
     const wb = new ExcelJS.Workbook();
     wb.creator = 'REava Office';
     for (const s of sheets) {
@@ -285,6 +295,7 @@ export function ExcelEditor() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const { default: ExcelJS } = await import('exceljs');
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(await file.arrayBuffer());
       const imported: Sheet[] = [];
@@ -440,7 +451,7 @@ export function ExcelEditor() {
                       const ref = `${c}${r}`;
                       const cell = activeSheet.cells[ref];
                       const isSel = selectedCell === ref;
-                      const val = evaluateCell(ref, activeSheet.cells);
+                      const val = cell ? (evaluatedMap[ref] ?? '') : '';
                       const display = formatDisplay(val, cell?.style?.format);
                       return (
                         <td

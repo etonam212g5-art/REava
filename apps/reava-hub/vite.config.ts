@@ -16,5 +16,17 @@ export default defineConfig({
       '@reava/pitch': path.resolve(__dirname, '../reava-pitch/src/PitchApp.tsx'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) return 'react-vendor';
+          if (id.includes('node_modules/lucide-react')) return 'icons-vendor';
+          if (id.includes('node_modules/@tiptap') || id.includes('node_modules/prosemirror')) return 'tiptap-vendor';
+          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) return 'charts-vendor';
+        },
+      },
+    },
+  },
   server: { port: 5170 },
 });

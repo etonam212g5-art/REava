@@ -12,9 +12,6 @@ import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
-import { saveAs } from 'file-saver';
-import mammoth from 'mammoth';
 import {
   Bold, Italic, Underline as UnderlineIcon, Strikethrough, AlignLeft, AlignCenter, AlignRight,
   List, ListOrdered, CheckSquare, Table as TableIcon, Undo2, Redo2, Download, Upload, Printer,
@@ -110,6 +107,7 @@ export function WordEditor() {
     const file = e.target.files?.[0];
     if (!file || !editor) return;
     try {
+      const mammoth = await import('mammoth');
       const arrayBuffer = await file.arrayBuffer();
       const result = await mammoth.convertToHtml({ arrayBuffer });
       setDocTitle(file.name.replace(/\.docx$/i, ''));
@@ -123,9 +121,13 @@ export function WordEditor() {
 
   const handleExportDocx = async () => {
     if (!editor) return;
+    const [{ Document, Packer, Paragraph, TextRun, HeadingLevel }, { saveAs }] = await Promise.all([
+      import('docx'),
+      import('file-saver'),
+    ]);
     const parser = new DOMParser();
     const dom = parser.parseFromString(editor.getHTML(), 'text/html');
-    const paragraphs: Paragraph[] = [];
+    const paragraphs: InstanceType<typeof Paragraph>[] = [];
 
     dom.body.childNodes.forEach((node) => {
       const el = node as HTMLElement;

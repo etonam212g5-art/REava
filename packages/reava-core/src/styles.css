@@ -4,20 +4,20 @@
 
 :root {
   --reava-bg: #f8fafc;
-  --reava-surface: #ffffff;
+  --reava-surface: rgba(255, 255, 255, 0.86);
   --reava-surface-2: #f1f5f9;
-  --reava-border: #e2e8f0;
-  --reava-text: #0f172a;
-  --reava-text-muted: #64748b;
+  --reava-border: rgba(203, 213, 225, 0.75);
+  --reava-text: #020617;
+  --reava-text-muted: #475569;
   --reava-accent: #4f46e5;
   --reava-accent-2: #0ea5e9;
 }
 
 .dark {
-  --reava-bg: #070b14;
-  --reava-surface: #0f172a;
-  --reava-surface-2: #1e293b;
-  --reava-border: #1e293b;
+  --reava-bg: #030712;
+  --reava-surface: rgba(15, 23, 42, 0.72);
+  --reava-surface-2: rgba(30, 41, 59, 0.7);
+  --reava-border: rgba(51, 65, 85, 0.6);
   --reava-text: #f8fafc;
   --reava-text-muted: #94a3b8;
   --reava-accent: #6366f1;
@@ -31,13 +31,52 @@ html, body, #root {
   background-color: var(--reava-bg);
   color: var(--reava-text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
+}
+
+/* Executive Obsidian & Luminous Ambient Mesh */
+.reava-mesh-bg {
+  background-image:
+    radial-gradient(at 15% 10%, rgba(99, 102, 241, 0.16) 0px, transparent 50%),
+    radial-gradient(at 85% 15%, rgba(6, 182, 212, 0.14) 0px, transparent 48%),
+    radial-gradient(at 50% 90%, rgba(139, 92, 246, 0.1) 0px, transparent 55%);
+}
+
+.reava-glass {
+  background: var(--reava-surface);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-color: var(--reava-border);
+}
+
+.reava-glass-card {
+  background: var(--reava-surface);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 240ms ease;
+}
+
+.reava-glass-card:hover {
+  transform: translateY(-3px);
+}
+
+.reava-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* WCAG AAA Dual-Ring Keyboard Focus */
+:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
 }
 
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -48,6 +87,14 @@ html, body, #root {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.55);
+}
+
+/* Safe area helpers for mobile PWA */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
 }
 
 /* TipTap Word Document Styling */
