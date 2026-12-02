@@ -118,6 +118,9 @@ jobs:
       - name: Compile APK with automatic size validation and retry (min 2.5 MB)
         working-directory: apps/reava-notes-mobile/android
         run: |
+          # Bump versionCode / versionName on every build so Android cleanly recognizes updates
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"2.2.${{ github.run_number }}\"/" app/build.gradle || true
           chmod +x gradlew
           MIN_BYTES=2621440
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"

@@ -503,7 +503,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   const startAutoCallTranscription = (mediaStream?: MediaStream | null) => {
-    // 1. Live Web Speech API transcription
+    // 1. Live Web Speech API transcription (works on desktop Chrome/Edge)
     const sp = startSpeechEngine(
       (spoken) => {
         const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -522,34 +522,56 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       setCallTranscribing(true);
     }
 
-    // 2. Parallel audio recorder on call audio so Gemini/Whisper can transcribe on end even if Web Speech isn't supported
+    // 2. Rolling 15-second WebRTC audio capture (works reliably on Android even when WebRTC holds the mic!)
     if (mediaStream && mediaStream.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
       try {
         const audioOnly = new MediaStream(mediaStream.getAudioTracks());
         const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
         const rec = new MediaRecorder(audioOnly, mime ? { mimeType: mime } : undefined);
         callAudioChunksRef.current = [];
-        rec.ondataavailable = (e) => {
-          if (e.data.size > 0) callAudioChunksRef.current.push(e.data);
+        let lastChunkCount = 0;
+        rec.ondataavailable = async (e) => {
+          if (e.data.size > 0) {
+            callAudioChunksRef.current.push(e.data);
+            // Every ~15s (3 x 5s chunks), transcribe the latest audio slice automatically if Gemini/OpenAI API is configured
+            if (callAudioChunksRef.current.length - lastChunkCount >= 3) {
+              const sliceBlob = new Blob(callAudioChunksRef.current.slice(lastChunkCount), { type: mime || 'audio/webm' });
+              lastChunkCount = callAudioChunksRef.current.length;
+              const tr = await transcribeAudioBlob(sliceBlob, 'fr');
+              if (tr.text) {
+                const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                setCallTranscript((prev) => {
+                  const next = `${prev}${prev ? '\n' : ''}[${ts}] ${tr.text}`;
+                  void syncLiveCallNote(next);
+                  return next;
+                });
+              }
+            }
+          }
         };
         rec.onstop = async () => {
           const blob = new Blob(callAudioChunksRef.current, { type: mime || 'audio/webm' });
           if (blob.size > 500) {
             setCallAudioBlob(blob);
-            const tr = await transcribeAudioBlob(blob, 'fr');
-            if (tr.text) {
-              setCallTranscript((prev) => {
-                const next = prev ? `${prev}\n[Audio complet] ${tr.text}` : tr.text;
-                void syncLiveCallNote(next, blob);
-                return next;
-              });
-            } else {
-              void syncLiveCallNote(callTranscript || 'Enregistrement audio de l’appel vidéo.', blob);
+            const remaining = callAudioChunksRef.current.slice(lastChunkCount);
+            if (remaining.length > 0) {
+              const tailBlob = new Blob(remaining, { type: mime || 'audio/webm' });
+              const tr = await transcribeAudioBlob(tailBlob, 'fr');
+              if (tr.text) {
+                setCallTranscript((prev) => {
+                  const next = prev ? `${prev}\n${tr.text}` : tr.text;
+                  void syncLiveCallNote(next, blob);
+                  return next;
+                });
+                return;
+              }
             }
+            void syncLiveCallNote(callTranscript || 'Enregistrement audio de l’appel vidéo.', blob);
           }
         };
-        rec.start(2000);
+        rec.start(5000);
         callRecorderRef.current = rec;
+        setCallTranscribing(true);
       } catch {
         // ignore recorder errors
       }
@@ -1016,42 +1038,24 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   </button>
                 </div>
 
-                {/* Status Bar */}
+                {/* Status Bar + Single Clean Share Button (uses native Android/iOS sheet for WhatsApp, Telegram, Gmail...) */}
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
                   <span className="flex items-center gap-1.5 font-semibold truncate">
                     <Radio className={`w-3.5 h-3.5 ${inCall ? 'text-emerald-500 animate-pulse' : 'text-slate-400'}`} />
                     {callStatus}
                   </span>
-                  {callTranscribing && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 shrink-0">
-                      REC IA
-                    </span>
-                  )}
-                </div>
-
-                {/* Multi-Platform Invite Share Bar (Copy, WhatsApp, Telegram, Gmail, Native) */}
-                <div className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="text-[11px] font-bold text-slate-500">Partager le lien d’invitation</div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    <button onClick={() => shareInvite('copy')} className="py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold flex flex-col items-center gap-1">
-                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                      Copier
-                    </button>
-                    <button onClick={() => shareInvite('whatsapp')} className="py-2 rounded-xl bg-emerald-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      WhatsApp
-                    </button>
-                    <button onClick={() => shareInvite('telegram')} className="py-2 rounded-xl bg-sky-500 text-white text-[10px] font-bold flex flex-col items-center gap-1">
-                      <Send className="w-3.5 h-3.5" />
-                      Telegram
-                    </button>
-                    <button onClick={() => shareInvite('gmail')} className="py-2 rounded-xl bg-rose-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
-                      <Mail className="w-3.5 h-3.5" />
-                      Gmail
-                    </button>
-                    <button onClick={() => shareInvite('native')} className="py-2 rounded-xl bg-indigo-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
-                      <Share2 className="w-3.5 h-3.5" />
-                      Autre
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {callTranscribing && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500">
+                        REC
+                      </span>
+                    )}
+                    <button
+                      onClick={() => shareInvite('native')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold"
+                    >
+                      {copiedLink ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
+                      Partager
                     </button>
                   </div>
                 </div>
