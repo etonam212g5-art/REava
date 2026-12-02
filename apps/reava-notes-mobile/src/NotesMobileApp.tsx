@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   ReavaLogo, AISettingsModal, ReavaErrorBoundary, useReavaTheme,
-  dbGet, dbSet, analyzeMeetingTranscript, transcribeAudioBlob, playCallStartChime
+  dbGet, dbSet, analyzeMeetingTranscript, transcribeAudioBlob, playCallStartChime, playCallEndChime
 } from '@reava/core';
 
 interface MobileNote {
@@ -503,26 +503,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   const startAutoCallTranscription = (mediaStream?: MediaStream | null) => {
-    // 1. Live Web Speech API transcription (works on desktop Chrome/Edge)
-    const sp = startSpeechEngine(
-      (spoken) => {
-        const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-        setCallTranscript((prev) => {
-          const next = `${prev}${prev ? '\n' : ''}[${ts}] ${spoken}`;
-          void syncLiveCallNote(next);
-          return next;
-        });
-      },
-      () => {},
-      keepCallSpeechRef,
-      () => setCallTranscribing(false)
-    );
-    if (sp) {
-      callSpeechRef.current = sp;
-      setCallTranscribing(true);
-    }
-
-    // 2. Rolling 15-second WebRTC audio capture (works reliably on Android even when WebRTC holds the mic!)
+    // Silent WebRTC audio capture in 15s rolling chunks (no Android SpeechRecognition restart beeps!)
     if (mediaStream && mediaStream.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
       try {
         const audioOnly = new MediaStream(mediaStream.getAudioTracks());
@@ -706,6 +687,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   const finalizeCallNote = async () => {
+    playCallEndChime();
     setAiBusy(true);
     try {
       await syncLiveCallNote(callTranscript || 'Appel vidéo terminé.', callAudioBlob);
