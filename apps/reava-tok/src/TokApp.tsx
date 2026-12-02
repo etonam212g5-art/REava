@@ -36,16 +36,16 @@ const DEFAULT_POSTS: TokPost[] = [
     creator: 'REava Studio',
     handle: '@reava.official',
     avatarBg: 'from-indigo-500 to-cyan-400',
-    caption: 'Découvrez REava : Word, Excel, PowerPoint, Notes IA, Vidéo & Pitch réunis sous une seule bannière !',
-    hashtags: ['#REava', '#Productivité', '#Tech2026', '#Startup'],
-    sound: 'Son original — REava Launch Anthem',
+    caption: 'Présentation de la suite REava : bureautique, prise de notes, visioconférence et pitch investisseurs.',
+    hashtags: ['#REava', '#Productivité', '#Tech', '#Startup'],
+    sound: 'Son original : REava Studio',
     videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
     gradientBg: 'from-indigo-950 via-slate-900 to-cyan-950',
     likes: 12480,
     following: true,
     comments: [
-      { id: 'c1', author: '@amina_dev', text: 'Incroyable l’intégration Word + Excel + Visio IA dans le même hub 🔥', time: '2m' },
-      { id: 'c2', author: '@kevin_vc', text: 'REava Pitch va sauver tellement de fondateurs !', time: '8m' },
+      { id: 'c1', author: '@amina_dev', text: 'Très pratique de tout regrouper dans le même espace de travail.', time: '2m' },
+      { id: 'c2', author: '@kevin_vc', text: 'Le module Pitch répond à un vrai besoin pour les fondateurs.', time: '8m' },
     ],
   },
   {
@@ -53,15 +53,15 @@ const DEFAULT_POSTS: TokPost[] = [
     creator: 'Lina Founder',
     handle: '@lina.builds',
     avatarBg: 'from-rose-500 to-orange-400',
-    caption: 'Comment j’ai préparé 30 questions investisseurs en 15 minutes avec REava Pitch avant mon Seed round 🚀',
-    hashtags: ['#Pitch', '#VC', '#LevéeDeFonds', '#REavaPitch'],
-    sound: 'Focus Beat — Founder Mode',
+    caption: 'Préparer 30 questions investisseurs en 15 minutes avant un comité Seed.',
+    hashtags: ['#Pitch', '#VC', '#LevéeDeFonds', '#Startup'],
+    sound: 'Focus Beat : Founder Mode',
     videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
     gradientBg: 'from-rose-950 via-purple-950 to-slate-950',
     likes: 8940,
     following: false,
     comments: [
-      { id: 'c3', author: '@thomas_saas', text: 'Le chronomètre 45s pour les Q&A est génial.', time: '14m' },
+      { id: 'c3', author: '@thomas_saas', text: 'Le chronomètre 45s pour les Q&A aide à rester concis.', time: '14m' },
     ],
   },
   {
@@ -69,15 +69,15 @@ const DEFAULT_POSTS: TokPost[] = [
     creator: 'Marc Tech',
     handle: '@marc.ai',
     avatarBg: 'from-emerald-500 to-teal-400',
-    caption: 'Appel vidéo WebRTC + transcription automatique + plan d’action IA en un clic dans REava Notes 📱✨',
-    hashtags: ['#AI', '#WebRTC', '#REavaNotes', '#MobilePWA'],
-    sound: 'Cyber Pulse — Deep Work Mix',
+    caption: 'Appel vidéo WebRTC avec transcription continue et synthèse structurée en fin de réunion.',
+    hashtags: ['#Tech', '#WebRTC', '#Productivité'],
+    sound: 'Deep Work Mix',
     videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
     gradientBg: 'from-emerald-950 via-slate-900 to-teal-950',
     likes: 19320,
     following: true,
     comments: [
-      { id: 'c4', author: '@sarah_pm', text: 'Plus besoin de prendre des notes à la main pendant les calls !', time: '1h' },
+      { id: 'c4', author: '@sarah_pm', text: 'Gain de temps net sur les comptes-rendus hebdomadaires.', time: '1h' },
     ],
   },
 ];
@@ -456,11 +456,11 @@ export function TokApp({ embedded = false }: { embedded?: boolean }) {
         </div>
 
         <div className="text-[11px] text-slate-500 border-t border-slate-800 pt-3">
-          REavaTok • Scroll vertical fluide, double-tap pour liker, vidéos locales sauvegardées dans IndexedDB.
+          REavaTok
         </div>
       </aside>
 
-      {/* Main Vertical Scroll-Snap Feed */}
+      {/* Main Content: Discovery Grid (Explorer) or Vertical Scroll-Snap Feed */}
       <main className="relative flex-1 h-full overflow-hidden">
         {/* Mobile Top Tabs */}
         <div className="md:hidden absolute top-3 left-0 right-0 z-20 flex items-center justify-center gap-4 text-xs font-extrabold">
@@ -470,40 +470,107 @@ export function TokApp({ embedded = false }: { embedded?: boolean }) {
           <button onClick={() => setFeedTab('foryou')} className={feedTab === 'foryou' ? 'text-white border-b-2 border-white pb-1' : 'text-white/60'}>
             Pour toi
           </button>
+          <button onClick={() => setFeedTab('explore')} className={feedTab === 'explore' ? 'text-white border-b-2 border-white pb-1' : 'text-white/60'}>
+            Explorer
+          </button>
           <button onClick={() => setStudioOpen(true)} className="px-2.5 py-1 rounded-full bg-rose-600 text-white">
-            + Créer
+            + Publier
           </button>
         </div>
 
         <ReavaErrorBoundary moduleName="REavaTok">
-          <div className="h-full w-full overflow-y-scroll snap-y snap-mandatory overscroll-y-contain">
-            {visiblePosts.map((post) => (
-              <TokCard
-                key={post.id}
-                post={post}
-                muted={muted}
-                onToggleMute={() => setMuted((m) => !m)}
-                onLike={() =>
-                  persistPosts(
-                    posts.map((p) =>
-                      p.id === post.id ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 } : p
-                    )
-                  )
-                }
-                onSave={() =>
-                  persistPosts(posts.map((p) => (p.id === post.id ? { ...p, saved: !p.saved } : p)))
-                }
-                onFollow={() =>
-                  persistPosts(posts.map((p) => (p.id === post.id ? { ...p, following: !p.following } : p)))
-                }
-                onOpenComments={() => setCommentsPostId(post.id)}
-                onShare={() => {
-                  navigator.clipboard?.writeText(`${window.location.href}#${post.id}`);
-                  showToast('Lien de la vidéo copié !');
+          {feedTab === 'explore' ? (
+            <div className="h-full overflow-y-auto p-6 pt-14 md:pt-6 space-y-5 bg-slate-950">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-white">Explorer les vidéos</h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {['', '#REava', '#Productivité', '#Pitch', '#Tech', '#Startup'].map((tag) => (
+                    <button
+                      key={tag || 'all'}
+                      onClick={() => setSearch(tag)}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                        search === tag ? 'bg-rose-600 text-white' : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {tag || 'Tout'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {visiblePosts.map((post) => (
+                  <button
+                    key={post.id}
+                    onClick={() => {
+                      setPosts((prev) => [post, ...prev.filter((p) => p.id !== post.id)]);
+                      setFeedTab('foryou');
+                    }}
+                    className={`group text-left rounded-2xl overflow-hidden bg-gradient-to-br ${post.gradientBg} border border-slate-800 hover:border-rose-500/60 transition flex flex-col justify-between p-4 aspect-[9/12]`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-black/50 text-white">{post.handle}</span>
+                      <span className="text-xs font-semibold text-white/80 flex items-center gap-1">
+                        <Heart className="w-3.5 h-3.5 text-rose-400" /> {post.likes.toLocaleString('fr-FR')}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-center">
+                      <div className="p-3.5 rounded-full bg-black/45 group-hover:scale-110 transition">
+                        <Play className="w-7 h-7 text-white fill-white" />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-white line-clamp-2 font-medium">{post.caption}</p>
+                      <div className="text-[11px] text-cyan-300 truncate">{post.hashtags.join(' ')}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : visiblePosts.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-300">Aucune vidéo dans cette vue.</p>
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setFeedTab('foryou');
                 }}
-              />
-            ))}
-          </div>
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white"
+              >
+                Afficher le flux Pour toi
+              </button>
+            </div>
+          ) : (
+            <div className="h-full w-full overflow-y-scroll snap-y snap-mandatory overscroll-y-contain">
+              {visiblePosts.map((post) => (
+                <TokCard
+                  key={post.id}
+                  post={post}
+                  muted={muted}
+                  onToggleMute={() => setMuted((m) => !m)}
+                  onLike={() => {
+                    persistPosts(
+                      posts.map((p) =>
+                        p.id === post.id ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 } : p
+                      )
+                    );
+                  }}
+                  onSave={() => {
+                    persistPosts(posts.map((p) => (p.id === post.id ? { ...p, saved: !p.saved } : p)));
+                    showToast(post.saved ? 'Retiré des favoris' : 'Ajouté aux favoris');
+                  }}
+                  onFollow={() => {
+                    persistPosts(posts.map((p) => (p.id === post.id ? { ...p, following: !p.following } : p)));
+                    showToast(post.following ? `Désabonné de ${post.handle}` : `Abonné à ${post.handle}`);
+                  }}
+                  onOpenComments={() => setCommentsPostId(post.id)}
+                  onShare={() => {
+                    navigator.clipboard?.writeText(`${window.location.href}#${post.id}`);
+                    showToast('Lien copié');
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </ReavaErrorBoundary>
 
         {toast && (

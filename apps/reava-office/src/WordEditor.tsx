@@ -60,6 +60,7 @@ const WORD_TEMPLATES: Record<string, { title: string; html: string }> = {
 
 export function WordEditor() {
   const [docTitle, setDocTitle] = useState('Proposition Stratégique REava');
+  const [ribbonTab, setRibbonTab] = useState<'fichier' | 'accueil' | 'insertion' | 'mise-en-page' | 'revision'>('accueil');
   const [savedNotice, setSavedNotice] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -165,7 +166,7 @@ export function WordEditor() {
         `Voici le document actuel "${docTitle}" :\n${text.slice(0, 2000)}\n\nRédige une conclusion stratégique professionnelle et 3 recommandations clés.`
       );
       editor.commands.focus('end');
-      editor.commands.insertContent(`<h3>✨ Recommandations REava AI</h3><p>${response.replace(/\n/g, '<br/>')}</p>`);
+      editor.commands.insertContent(`<h3>Recommandations</h3><p>${response.replace(/\n/g, '<br/>')}</p>`);
     } finally {
       setAiBusy(false);
     }
@@ -260,48 +261,121 @@ export function WordEditor() {
           </div>
         </div>
 
-        {/* Formatting Toolbar */}
-        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-          <Btn onClick={() => editor.chain().focus().undo().run()} title="Annuler"><Undo2 className="w-4 h-4" /></Btn>
-          <Btn onClick={() => editor.chain().focus().redo().run()} title="Rétablir"><Redo2 className="w-4 h-4" /></Btn>
-          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+        {/* Microsoft Office-Style Fluent Ribbon Tabs */}
+        <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 text-xs">
+          {(
+            [
+              { id: 'fichier', label: 'Fichier' },
+              { id: 'accueil', label: 'Accueil' },
+              { id: 'insertion', label: 'Insertion' },
+              { id: 'mise-en-page', label: 'Mise en page' },
+              { id: 'revision', label: 'Révision' },
+            ] as const
+          ).map((rt) => (
+            <button
+              key={rt.id}
+              onClick={() => setRibbonTab(rt.id)}
+              className={`px-3 py-1.5 font-semibold border-b-2 transition ${
+                ribbonTab === rt.id
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {rt.label}
+            </button>
+          ))}
+        </div>
 
-          <Btn active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} title="Titre 1"><span className="text-xs font-bold px-1">H1</span></Btn>
-          <Btn active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Titre 2"><span className="text-xs font-bold px-1">H2</span></Btn>
-          <Btn active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} title="Titre 3"><span className="text-xs font-bold px-1">H3</span></Btn>
-          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+        {/* Ribbon Content by Active Tab */}
+        <div className="flex flex-wrap items-center gap-1 pt-1 min-h-[34px]">
+          {ribbonTab === 'fichier' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button onClick={() => fileInputRef.current?.click()} className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                Ouvrir (.docx)
+              </button>
+              <button onClick={handleExportDocx} className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold">
+                Enregistrer sous (.docx)
+              </button>
+              <button onClick={() => window.print()} className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                Imprimer / PDF
+              </button>
+              <button
+                onClick={() => {
+                  setDocTitle('Document sans titre');
+                  editor.commands.setContent(WORD_TEMPLATES.blank.html);
+                }}
+                className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Nouveau document
+              </button>
+            </div>
+          )}
 
-          <Btn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Gras"><Bold className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italique"><Italic className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Souligné"><UnderlineIcon className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()} title="Barré"><Strikethrough className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('highlight')} onClick={() => editor.chain().focus().toggleHighlight({ color: '#fef08a' }).run()} title="Surligner"><Highlighter className="w-4 h-4" /></Btn>
-          <input
-            type="color"
-            title="Couleur du texte"
-            onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
-            className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
-          />
-          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+          {ribbonTab === 'accueil' && (
+            <>
+              <Btn onClick={() => editor.chain().focus().undo().run()} title="Annuler"><Undo2 className="w-4 h-4" /></Btn>
+              <Btn onClick={() => editor.chain().focus().redo().run()} title="Rétablir"><Redo2 className="w-4 h-4" /></Btn>
+              <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+              <Btn active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} title="Titre 1"><span className="text-xs font-bold px-1">H1</span></Btn>
+              <Btn active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Titre 2"><span className="text-xs font-bold px-1">H2</span></Btn>
+              <Btn active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} title="Titre 3"><span className="text-xs font-bold px-1">H3</span></Btn>
+              <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+              <Btn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Gras"><Bold className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italique"><Italic className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Souligné"><UnderlineIcon className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()} title="Barré"><Strikethrough className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive('highlight')} onClick={() => editor.chain().focus().toggleHighlight({ color: '#fef08a' }).run()} title="Surligner"><Highlighter className="w-4 h-4" /></Btn>
+              <input type="color" title="Couleur du texte" onChange={(e) => editor.chain().focus().setColor(e.target.value).run()} className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent" />
+              <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+              <Btn active={editor.isActive({ textAlign: 'left' })} onClick={() => editor.chain().focus().setTextAlign('left').run()} title="Aligner à gauche"><AlignLeft className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive({ textAlign: 'center' })} onClick={() => editor.chain().focus().setTextAlign('center').run()} title="Centrer"><AlignCenter className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive({ textAlign: 'right' })} onClick={() => editor.chain().focus().setTextAlign('right').run()} title="Aligner à droite"><AlignRight className="w-4 h-4" /></Btn>
+              <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+              <Btn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Liste à puces"><List className="w-4 h-4" /></Btn>
+              <Btn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Liste numérotée"><ListOrdered className="w-4 h-4" /></Btn>
+            </>
+          )}
 
-          <Btn active={editor.isActive({ textAlign: 'left' })} onClick={() => editor.chain().focus().setTextAlign('left').run()} title="Aligner à gauche"><AlignLeft className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive({ textAlign: 'center' })} onClick={() => editor.chain().focus().setTextAlign('center').run()} title="Centrer"><AlignCenter className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive({ textAlign: 'right' })} onClick={() => editor.chain().focus().setTextAlign('right').run()} title="Aligner à droite"><AlignRight className="w-4 h-4" /></Btn>
-          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+          {ribbonTab === 'insertion' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <TableIcon className="w-3.5 h-3.5" /> Tableau 3x3
+              </button>
+              <button onClick={() => editor.chain().focus().addRowAfter().run()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <Plus className="w-3.5 h-3.5" /> Ligne de tableau
+              </button>
+              <button onClick={() => editor.chain().focus().toggleTaskList().run()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <CheckSquare className="w-3.5 h-3.5" /> Liste de tâches
+              </button>
+              <button onClick={() => editor.chain().focus().toggleBlockquote().run()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <Quote className="w-3.5 h-3.5" /> Citation
+              </button>
+            </div>
+          )}
 
-          <Btn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Liste à puces"><List className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Liste numérotée"><ListOrdered className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()} title="Checklist"><CheckSquare className="w-4 h-4" /></Btn>
-          <Btn active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()} title="Citation"><Quote className="w-4 h-4" /></Btn>
-          <Btn
-            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-            title="Insérer un tableau 3×3"
-          >
-            <TableIcon className="w-4 h-4" />
-          </Btn>
-          <Btn onClick={() => editor.chain().focus().addRowAfter().run()} title="Ajouter ligne au tableau">
-            <Plus className="w-3.5 h-3.5" />
-          </Btn>
+          {ribbonTab === 'mise-en-page' && (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-slate-500">Zoom de page :</span>
+              {[85, 100, 115, 125].map((z) => (
+                <button
+                  key={z}
+                  onClick={() => setZoom(z)}
+                  className={`px-2.5 py-1 rounded border ${zoom === z ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-200 dark:border-slate-700'}`}
+                >
+                  {z}%
+                </button>
+              ))}
+            </div>
+          )}
+
+          {ribbonTab === 'revision' && (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-slate-600 dark:text-slate-300">Statistiques : <strong>{wordCount}</strong> mots, <strong>{charCount}</strong> caractères</span>
+              <button onClick={handleAIAssist} disabled={aiBusy} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold disabled:opacity-50">
+                <Sparkles className="w-3.5 h-3.5" /> {aiBusy ? 'Analyse...' : 'Suggérer une conclusion'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

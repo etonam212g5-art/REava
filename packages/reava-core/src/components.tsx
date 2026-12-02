@@ -81,11 +81,11 @@ export function AISettingsModal({ open, onClose }: { open: boolean; onClose: () 
   if (!open) return null;
 
   const providers: { id: AIProvider; label: string; defaultModel: string; desc: string }[] = [
-    { id: 'local', label: 'REava AI Local (Gratuit)', defaultModel: 'reava-local-v1', desc: 'Fonctionne hors-ligne sans clé API.' },
-    { id: 'gemini', label: 'Google Gemini API', defaultModel: 'gemini-2.0-flash', desc: 'Rapide, multimodal et idéal pour les comptes-rendus.' },
-    { id: 'openai', label: 'OpenAI API', defaultModel: 'gpt-4o-mini', desc: 'GPT-4o / GPT-4o-mini pour notes & pitch.' },
-    { id: 'anthropic', label: 'Anthropic Claude API', defaultModel: 'claude-3-5-sonnet-latest', desc: 'Analyse stratégique approfondie.' },
-    { id: 'custom', label: 'Custom / Ollama / OpenRouter', defaultModel: 'llama3.2', desc: 'Endpoint compatible OpenAI (local ou cloud).' },
+    { id: 'local', label: 'Moteur local (sans clé)', defaultModel: 'reava-local-v1', desc: 'Traitement local dans le navigateur.' },
+    { id: 'gemini', label: 'Google Gemini', defaultModel: 'gemini-2.0-flash', desc: 'API Google AI Studio.' },
+    { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-4o-mini', desc: 'Modèles GPT-4o / GPT-4o-mini.' },
+    { id: 'anthropic', label: 'Anthropic Claude', defaultModel: 'claude-3-5-sonnet-latest', desc: 'API Claude.' },
+    { id: 'custom', label: 'Endpoint personnalisé / Ollama', defaultModel: 'llama3.2', desc: 'Serveur compatible OpenAI.' },
   ];
 
   const handleSave = () => {
@@ -103,7 +103,7 @@ export function AISettingsModal({ open, onClose }: { open: boolean; onClose: () 
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-indigo-500" />
-            <h3 className="font-bold text-slate-900 dark:text-white">Configuration API IA — REava Suite</h3>
+            <h3 className="font-bold text-slate-900 dark:text-white">Paramètres API IA</h3>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
             <X className="w-4 h-4" />

@@ -185,3 +185,19 @@ test('Security check: no GitHub PAT token leaked in repository files', () => {
     }
   }
 });
+
+// 5. Anti-AI-slop & professional UI standards regression check
+test('Professional copy check: no decorative AI emojis or internal debug jargon in UI source', () => {
+  const uiFiles = [
+    'packages/reava-core/src/ai.ts',
+    'packages/reava-core/src/components.tsx',
+    'apps/reava-hub/src/HubApp.tsx',
+    'apps/reava-tok/src/TokApp.tsx',
+    'apps/reava-notes/src/types.ts',
+  ];
+  const forbidden = /[🎯⚠️🔥💡✨🚀📱✅]|Conseil des 10 Agents|Dynamic Splitting/;
+  for (const rel of uiFiles) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(forbidden.test(content), false, `Found forbidden AI emoji/jargon in ${rel}`);
+  }
+});

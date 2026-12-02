@@ -101,24 +101,24 @@ function localAnalyzeMeeting(transcript: string): MeetingAnalysis {
 
   const keyPoints = sentences.slice(0, 4).map((s) => s.replace(/^[^:]{1,24}:\s*/, ''));
   if (keyPoints.length === 0) {
-    keyPoints.push('Discussion enregistrée dans REava Notes — ajoutez plus de contexte ou connectez une clé API pour une analyse enrichie.');
+    keyPoints.push('Discussion enregistrée dans REava Notes.');
   }
 
   const words = transcript.toLowerCase();
-  const tags: string[] = ['REava-AI'];
+  const tags: string[] = ['Synthese'];
   if (/budget|prix|euro|revenu|mrr|arr|finance|levée/i.test(words)) tags.push('Finance');
   if (/produit|feature|design|ux|app|mobile|roadmap/i.test(words)) tags.push('Produit');
   if (/client|vente|marketing|croissance|growth|pitch/i.test(words)) tags.push('Business');
   if (/api|tech|serveur|code|ia|webrtc|sécurité/i.test(words)) tags.push('Tech');
-  if (tags.length === 1) tags.push('Réunion', 'Synthèse');
+  if (tags.length === 1) tags.push('Reunion');
 
   const summary =
     sentences.length >= 2
       ? `${sentences[0]} ${sentences[sentences.length - 1]}`
-      : transcript.slice(0, 260) || 'Synthèse automatique prête.';
+      : transcript.slice(0, 260) || 'Synthèse prête.';
 
   return {
-    title: `Compte-rendu IA — ${new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
+    title: `Compte-rendu du ${new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
     executiveSummary: summary,
     keyPoints,
     decisions,
@@ -204,27 +204,26 @@ function localFallbackCompletion(systemPrompt: string, userPrompt: string): stri
   if (combined.includes('investisseur') || combined.includes('pitch') || combined.includes('vc')) {
     const hasNumbers = /\d+%|\$|€|k€|m€|arr|mrr|cac|ltv/i.test(userPrompt);
     return [
-      '🎯 **Évaluation Investisseur (REava AI Local)**',
+      'Évaluation du comité (analyse locale)',
       '',
       hasNumbers
-        ? '✅ **Points forts** : Votre réponse inclut des éléments chiffrés concrets, ce qui rassure un comité d’investissement.'
-        : '⚠️ **Point critique** : Votre réponse manque de métriques vérifiables (CAC, LTV, MRR, taux de rétention ou taille de marché chiffrée).',
+        ? 'Point fort : votre réponse contient des éléments chiffrés vérifiables.'
+        : 'Point à renforcer : ajoutez des indicateurs mesurables (CAC, LTV, MRR, taux de rétention ou taille de marché).',
       '',
-      '🔥 **Questions de relance probables en comité VC** :',
+      'Questions de relance probables :',
       '1. Quelle est votre hypothèse la plus risquée sur les 12 prochains mois et comment la validez-vous ?',
-      '2. Pourquoi un acteur établi (Microsoft, Google ou un leader vertical) ne pourrait-il pas copier cela en 6 mois ?',
-      '3. Montrez-moi exactement comment 1 € investi aujourd’hui génère 3 €+ de valeur mesurable.',
+      '2. Quels sont vos leviers de défense face à un acteur établi ?',
+      '3. Quel retour mesurable génère chaque euro investi sur le trimestre ?',
       '',
-      '💡 *Astuce : Ajoutez votre clé API Gemini / OpenAI / Anthropic dans Paramètres IA pour une simulation sur-mesure en temps réel.*',
+      'Configurez un fournisseur dans Paramètres API pour une évaluation par modèle externe.',
     ].join('\n');
   }
 
   return [
-    '✨ **Synthèse REava AI (Mode Local)**',
+    'Synthèse',
     '',
-    `• **Points clés détectés** : ${userPrompt.slice(0, 220)}${userPrompt.length > 220 ? '…' : ''}`,
-    '• **Prochaine action recommandée** : Valider les livrables prioritaires, assigner un responsable et fixer une date de revue.',
-    '• *Mode local actif — connectez une clé API (Gemini, OpenAI, Anthropic ou Ollama) dans Paramètres IA pour la génération LLM avancée.*',
+    `Points clés : ${userPrompt.slice(0, 220)}${userPrompt.length > 220 ? '...' : ''}`,
+    'Prochaine étape : valider les priorités, assigner un responsable et fixer une échéance.',
   ].join('\n');
 }
 

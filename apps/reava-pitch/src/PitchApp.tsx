@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Rocket, HelpCircle, BookMarked, Timer, Sparkles, Plus, Download, CheckCircle2,
+  TrendingUp, HelpCircle, BookMarked, Timer, Sparkles, Plus, Download, CheckCircle2,
   AlertCircle, Shuffle, Play, Pause, RotateCcw, Settings, ShieldAlert
 } from 'lucide-react';
 import {
@@ -170,7 +170,7 @@ export function PitchApp({ embedded = false }: { embedded?: boolean }) {
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/10 border border-violet-500/25 text-xs font-bold text-violet-600 dark:text-violet-300">
-            <Rocket className="w-3.5 h-3.5" /> Prêt VC : {readinessPct}%
+            <TrendingUp className="w-3.5 h-3.5" /> Préparation : {readinessPct}%
           </div>
           <button
             onClick={exportPitchBook}

@@ -50,9 +50,12 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
 
-  // Voice Dictation in Notebook
+  // Voice Dictation in Notebook (use ref to prevent stale closures erasing previous text)
   const [dictating, setDictating] = useState(false);
+  const [interimVoice, setInterimVoice] = useState('');
+  const activeIdRef = useRef<string>(activeId);
   const dictationRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
+  const keepDictatingRef = useRef(false);
 
   // Video Call + AI Discussion state
   const [inCall, setInCall] = useState(false);
@@ -62,6 +65,7 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
   const [myPeerId, setMyPeerId] = useState('');
   const [remotePeerId, setRemotePeerId] = useState('');
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [callStatus, setCallStatus] = useState('Prêt à démarrer');
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [manualLine, setManualLine] = useState('');
@@ -77,17 +81,40 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
   const callSpeechRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
 
   useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      setRemotePeerId(roomParam);
+      setMode('video');
+      setCallStatus(`Invitation détectée pour la salle ${roomParam.slice(0, 12)}`);
+    }
     (async () => {
       const saved = await dbGet<ReavaNote[]>('notes', 'all_notes');
       if (saved?.length) {
         setNotes(saved);
         setActiveId(saved[0].id);
       }
+      const savedTranscript = await dbGet<TranscriptLine[]>('notes', 'last_call_transcript');
+      if (savedTranscript?.length) {
+        setTranscript(savedTranscript);
+      }
     })();
     return () => {
+      keepDictatingRef.current = false;
+      dictationRef.current?.stop();
       stopMedia();
     };
   }, []);
+
+  useEffect(() => {
+    if (transcript.length > 0) {
+      void dbSet('notes', 'last_call_transcript', transcript);
+    }
+  }, [transcript]);
 
   const persistNotes = (next: ReavaNote[]) => {
     setNotes(next);
@@ -134,26 +161,70 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
   const toggleDictation = () => {
     const SR = getSpeechRecognition();
     if (!SR) {
-      alert('La dictée vocale Web Speech API nécessite un navigateur compatible (Chrome / Edge).');
+      alert('La dictée vocale nécessite Chrome ou Edge.');
       return;
     }
     if (dictating) {
+      keepDictatingRef.current = false;
       dictationRef.current?.stop();
       setDictating(false);
+      setInterimVoice('');
       return;
     }
     const rec = new SR();
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.lang = speechLang;
     rec.onresult = (ev) => {
+      let finalChunk = '';
+      let interimChunk = '';
+      for (let i = 0; i < ev.results.length; i++) {
+        const res = ev.results[i];
+        if (res.isFinal) {
+          finalChunk = res[0].transcript.trim();
+        } else {
+          interimChunk += res[0].transcript;
+        }
+      }
+      setInterimVoice(interimChunk.trim());
       const last = ev.results[ev.results.length - 1];
-      if (last?.isFinal && activeNote) {
+      if (last?.isFinal) {
         const spoken = last[0].transcript.trim();
-        updateNote(activeNote.id, { content: `${activeNote.content}${activeNote.content ? '\n' : ''}${spoken}` });
+        if (spoken) {
+          const targetId = activeIdRef.current;
+          setNotes((prev) => {
+            const next = prev.map((n) =>
+              n.id === targetId
+                ? { ...n, content: `${n.content}${n.content ? '\n' : ''}${spoken}`, updatedAt: Date.now() }
+                : n
+            );
+            void dbSet('notes', 'all_notes', next);
+            return next;
+          });
+          setInterimVoice('');
+        }
+      } else if (finalChunk) {
+        // already handled on final event
       }
     };
-    rec.onend = () => setDictating(false);
+    rec.onerror = () => {
+      keepDictatingRef.current = false;
+      setDictating(false);
+      setInterimVoice('');
+    };
+    rec.onend = () => {
+      if (keepDictatingRef.current) {
+        try {
+          rec.start();
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      setDictating(false);
+      setInterimVoice('');
+    };
+    keepDictatingRef.current = true;
     rec.start();
     dictationRef.current = rec;
     setDictating(true);
@@ -326,7 +397,7 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
     const newNote: ReavaNote = {
       id: `note-call-${Date.now()}`,
       title: analysis.title,
-      folder: 'Réunions IA',
+      folder: 'Réunions',
       source: 'video-call',
       summary: analysis.executiveSummary,
       actionItems: analysis.actionItems.map((a) => ({ ...a, done: false })),
@@ -413,7 +484,7 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                     />
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    {['Tous', 'Réunions IA', 'Projets', 'Idées'].map((f) => (
+                    {['Tous', 'Réunions', 'Projets', 'Idées'].map((f) => (
                       <button
                         key={f}
                         onClick={() => setFolderFilter(f)}
@@ -526,10 +597,26 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-6 space-y-5 max-w-4xl">
+                    {dictating && (
+                      <div className="px-3.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          Dictée active (toutes les phrases sont conservées et sauvegardées automatiquement)
+                        </span>
+                        {interimVoice && <span className="italic truncate max-w-xs">{interimVoice}</span>}
+                      </div>
+                    )}
+
+                    <textarea
+                      value={activeNote.content}
+                      onChange={(e) => updateNote(activeNote.id, { content: e.target.value })}
+                      placeholder="Saisissez vos notes ou activez la dictée vocale continue..."
+                      className="w-full min-h-[380px] p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-800 dark:text-slate-100 leading-relaxed outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                    />
+
                     {activeNote.summary && (
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-500/10 via-blue-500/10 to-cyan-500/10 border border-indigo-500/25">
+                      <div className="p-4 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">
-                          <Sparkles className="w-3.5 h-3.5" /> Résumé Automatique IA
+                          <Sparkles className="w-3.5 h-3.5" /> Synthèse IA
                         </div>
                         <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">{activeNote.summary}</p>
                       </div>
@@ -537,7 +624,7 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
 
                     {activeNote.actionItems && activeNote.actionItems.length > 0 && (
                       <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Actions détectées automatiquement</div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Actions à suivre</div>
                         {activeNote.actionItems.map((item, idx) => (
                           <button
                             key={idx}
@@ -563,13 +650,6 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                         ))}
                       </div>
                     )}
-
-                    <textarea
-                      value={activeNote.content}
-                      onChange={(e) => updateNote(activeNote.id, { content: e.target.value })}
-                      placeholder="Prenez vos notes ici, dictez à la voix ou lancez un appel vidéo avec prise de notes IA..."
-                      className="w-full min-h-[380px] p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-800 dark:text-slate-100 leading-relaxed outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-                    />
                   </div>
                 </section>
               )}
@@ -585,17 +665,31 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                     <span className="font-semibold">{callStatus}</span>
                   </div>
                   {myPeerId && (
-                    <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(myPeerId);
-                        setCopiedId(true);
-                        setTimeout(() => setCopiedId(false), 1500);
-                      }}
-                      className="inline-flex items-center gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg font-mono text-cyan-300"
-                    >
-                      {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      ID : {myPeerId.slice(0, 12)}...
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(myPeerId)}`;
+                          navigator.clipboard?.writeText(inviteUrl);
+                          setCopiedLink(true);
+                          setTimeout(() => setCopiedLink(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs bg-cyan-600 hover:bg-cyan-500 px-2.5 py-1 rounded-lg font-semibold text-white"
+                      >
+                        {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedLink ? 'Lien copié' : 'Copier le lien d’invitation'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard?.writeText(myPeerId);
+                          setCopiedId(true);
+                          setTimeout(() => setCopiedId(false), 1500);
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg font-mono text-cyan-300"
+                      >
+                        {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {myPeerId.slice(0, 10)}
+                      </button>
+                    </div>
                   )}
                 </div>
 

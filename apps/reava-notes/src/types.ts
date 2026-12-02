@@ -1,7 +1,7 @@
 export interface ReavaNote {
   id: string;
   title: string;
-  folder: 'Réunions IA' | 'Projets' | 'Idées' | 'Personnel';
+  folder: 'Réunions' | 'Projets' | 'Idées' | 'Personnel';
   content: string;
   summary?: string;
   actionItems?: { owner: string; task: string; deadline: string; done?: boolean }[];
@@ -14,28 +14,28 @@ export interface ReavaNote {
 export const INITIAL_NOTES: ReavaNote[] = [
   {
     id: 'note-welcome',
-    title: 'Compte-rendu IA — Lancement Suite REava',
-    folder: 'Réunions IA',
+    title: 'Point hebdomadaire produit',
+    folder: 'Réunions',
     source: 'video-call',
     pinned: true,
-    tags: ['REava-AI', 'Produit', 'Prioritaire'],
+    tags: ['Produit', 'Prioritaire'],
     summary:
-      'Validation de la feuille de route REava : regroupement de REava Office, REava Notes (avec appel vidéo & IA), REavaTok et REava Pitch sous un Hub unifié tout en conservant chaque application en version solo.',
+      'Alignement sur le calendrier de livraison : finalisation de la version mobile PWA, connexion des fournisseurs API externes et préparation des supports investisseurs.',
     actionItems: [
-      { owner: 'Lead Produit', task: 'Finaliser la version mobile PWA de REava Notes', deadline: 'Cette semaine', done: false },
-      { owner: 'Équipe Tech', task: 'Connecter les clés API IA (Gemini / OpenAI / Anthropic)', deadline: 'Demain', done: true },
-      { owner: 'Fondateur', task: 'Préparer les 20 questions clés VC dans REava Pitch', deadline: 'Vendredi', done: false },
+      { owner: 'Produit', task: 'Valider les parcours mobile sur smartphone', deadline: 'Cette semaine', done: false },
+      { owner: 'Technique', task: 'Configurer les clés API en production', deadline: 'Demain', done: true },
+      { owner: 'Direction', task: 'Finaliser le dossier questions investisseurs', deadline: 'Vendredi', done: false },
     ],
-    content: `## Synthèse de la Discussion Vidéo\n\nL'équipe s'est alignée sur l'architecture complète de **REava** :\n- Chaque module fonctionne en mode **Solo** et dans le **REava Hub**.\n- Les notes sont synchronisées automatiquement dans le navigateur (IndexedDB).\n- L'API IA reste entièrement configurable (Gemini, OpenAI, Anthropic, Ollama ou mode local gratuit).\n\n### Prochaines étapes\n1. Tester l'appel vidéo WebRTC avec transcription live.\n2. Déployer la version téléphone PWA de REava Notes.`,
+    content: `Ordre du jour\n1. Avancement des modules bureautiques et export de fichiers.\n2. Validation de la prise de notes vocale continue.\n3. Préparation des invitations par lien pour les appels vidéo.\n\nNotes de séance\nL'équipe conserve l'ensemble des notes brutes dans l'éditeur principal et génère une synthèse structurée en bas de page en fin de réunion.`,
     updatedAt: Date.now() - 3600_000,
   },
   {
     id: 'note-ideas',
-    title: 'Idées Produit & Différenciation Marché',
+    title: 'Notes de travail',
     folder: 'Idées',
     source: 'manual',
-    tags: ['Stratégie', 'Innovation'],
-    content: `• Intégrer la prise de notes automatique directement pendant les appels vidéo.\n• Exporter les tableaux financiers REava Excel directement vers les slides REava PowerPoint.\n• Transformer les meilleures vidéos de REavaTok en démos produit pour le pitch.`,
+    tags: ['Stratégie'],
+    content: `- Relier les tableaux financiers aux présentations trimestrielles.\n- Standardiser les comptes-rendus d'appels clients.\n- Archiver les enregistrements vocaux par dossier.`,
     updatedAt: Date.now() - 7200_000,
   },
 ];

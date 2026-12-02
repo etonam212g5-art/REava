@@ -201,10 +201,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
             <ReavaLogo size={26} subtitle="Notes Mobile" />
           )}
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              PWA
-            </span>
-            <button onClick={() => setAiOpen(true)} className="p-2 rounded-xl bg-slate-800 text-indigo-300 min-w-[40px] min-h-[40px] flex items-center justify-center">
+            <button onClick={() => setAiOpen(true)} className="p-2 rounded-xl bg-slate-800 text-indigo-300 min-w-[40px] min-h-[40px] flex items-center justify-center" aria-label="Paramètres API">
               <Sparkles className="w-4 h-4" />
             </button>
           </div>
