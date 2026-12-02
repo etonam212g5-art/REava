@@ -91,6 +91,20 @@ function SavedAudioPlayer({ blobKey }: { blobKey: string }) {
   );
 }
 
+function openNativeShare(title: string, text: string, url?: string): boolean {
+  const fullText = url ? `${text}\n${url}` : text;
+  const androidBridge = (window as unknown as { ReavaAndroid?: { share?: (t: string, body: string) => void } }).ReavaAndroid;
+  if (androidBridge?.share) {
+    androidBridge.share(title, fullText);
+    return true;
+  }
+  if (navigator.share) {
+    navigator.share({ title, text, ...(url ? { url } : {}) }).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
 const DEFAULT_MOBILE_NOTES: MobileNote[] = [
   {
     id: 'mob-1',
@@ -143,12 +157,12 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   const [sfuRoomName, setSfuRoomName] = useState(() => `REava-${Math.floor(1000 + Math.random() * 9000)}`);
   const [sfuActive, setSfuActive] = useState(false);
   const [remoteParticipants, setRemoteParticipants] = useState<RemoteParticipant[]>([]);
-  const [callStatus, setCallStatus] = useState('Prêt');
+  const [callStatus, setCallStatus] = useState('');
   const [callTranscript, setCallTranscript] = useState('');
   const [callLiveSummary, setCallLiveSummary] = useState('');
   const [callTranscribing, setCallTranscribing] = useState(false);
   const [callAudioBlob, setCallAudioBlob] = useState<Blob | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [shareModalData, setShareModalData] = useState<{ title: string; text: string; url?: string } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -436,7 +450,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
         await dbSet('notes', audioBlobKey, audioBlob);
       }
 
-      const contentText = voiceDraft.trim() || 'Enregistrement audio sauvegardé.';
+      const contentText = voiceDraft.trim();
       let title = voiceTitle.trim() || (audioBlob ? `Audio du ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Note vocale ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
       let summary: string | undefined;
       let actionItems: MobileNote['actionItems'];
@@ -492,7 +506,10 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     setRemoteParticipants([]);
     setInCall(false);
     setSfuActive(false);
-    setCallStatus('Appel terminé (notes sauvegardées)');
+    setCallStatus('Appel terminé');
+    setTimeout(() => {
+      setCallStatus((curr) => (curr === 'Appel terminé' ? '' : curr));
+    }, 3000);
   };
 
   const addRemoteParticipant = (peerId: string, stream: MediaStream) => {
@@ -502,8 +519,54 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     });
   };
 
-  const startAutoCallTranscription = (mediaStream?: MediaStream | null) => {
-    // Silent WebRTC audio capture in 15s rolling chunks (no Android SpeechRecognition restart beeps!)
+  const toggleCallTranscription = () => {
+    navigator.vibrate?.(10);
+    if (callTranscribing) {
+      keepCallSpeechRef.current = false;
+      callSpeechRef.current?.stop();
+      if (callRecorderRef.current && callRecorderRef.current.state !== 'inactive') {
+        callRecorderRef.current.stop();
+      }
+      setCallTranscribing(false);
+      return;
+    }
+
+    // 1. Live SpeechRecognition (single continuous session, no noisy Android restart loop)
+    const SR = getSpeechRec();
+    if (SR) {
+      try {
+        const rec = new SR();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = 'fr-FR';
+        rec.onresult = (ev) => {
+          const startIdx = ev.resultIndex ?? 0;
+          for (let i = startIdx; i < ev.results.length; i++) {
+            const res = ev.results[i];
+            if (res.isFinal) {
+              const spoken = res[0]?.transcript?.trim();
+              if (spoken) {
+                setCallTranscript((prev) => {
+                  const next = `${prev}${prev ? '\n' : ''}${spoken}`;
+                  void syncLiveCallNote(next);
+                  return next;
+                });
+              }
+            }
+          }
+        };
+        rec.onend = () => {
+          // Do not auto-restart to avoid Android repeated mic beep
+        };
+        rec.start();
+        callSpeechRef.current = rec;
+      } catch {
+        // fallback to audio chunk transcription below
+      }
+    }
+
+    // 2. Parallel silent extraction from call audio stream (15s rolling chunks -> Gemini/Whisper)
+    const mediaStream = streamRef.current;
     if (mediaStream && mediaStream.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
       try {
         const audioOnly = new MediaStream(mediaStream.getAudioTracks());
@@ -514,15 +577,13 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
         rec.ondataavailable = async (e) => {
           if (e.data.size > 0) {
             callAudioChunksRef.current.push(e.data);
-            // Every ~15s (3 x 5s chunks), transcribe the latest audio slice automatically if Gemini/OpenAI API is configured
             if (callAudioChunksRef.current.length - lastChunkCount >= 3) {
               const sliceBlob = new Blob(callAudioChunksRef.current.slice(lastChunkCount), { type: mime || 'audio/webm' });
               lastChunkCount = callAudioChunksRef.current.length;
               const tr = await transcribeAudioBlob(sliceBlob, 'fr');
               if (tr.text) {
-                const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
                 setCallTranscript((prev) => {
-                  const next = `${prev}${prev ? '\n' : ''}[${ts}] ${tr.text}`;
+                  const next = `${prev}${prev ? '\n' : ''}${tr.text}`;
                   void syncLiveCallNote(next);
                   return next;
                 });
@@ -547,60 +608,47 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                 return;
               }
             }
-            void syncLiveCallNote(callTranscript || 'Enregistrement audio de l’appel vidéo.', blob);
+            void syncLiveCallNote(callTranscript, blob);
           }
         };
         rec.start(5000);
         callRecorderRef.current = rec;
-        setCallTranscribing(true);
       } catch {
-        // ignore recorder errors
+        // ignore
       }
     }
+
+    setCallTranscribing(true);
   };
 
   const startMobileCall = async (facing: 'user' | 'environment' = facingMode) => {
     navigator.vibrate?.(15);
     playCallStartChime();
 
-    // Create live auto-saving Call Note immediately when call starts
     const newNoteId = `mob-call-${Date.now()}`;
     liveCallNoteIdRef.current = newNoteId;
     setCallTranscript('');
     setCallLiveSummary('');
     setCallAudioBlob(null);
-    void syncLiveCallNote('Début de l’appel vidéo.');
 
     if (callMode === 'sfu') {
       setSfuActive(true);
       setInCall(true);
-      setCallStatus(`Grande salle active : ${sfuRoomName}`);
-      // Start auto transcription immediately
-      try {
-        const micStream = navigator.mediaDevices?.getUserMedia ? await navigator.mediaDevices.getUserMedia({ audio: true }) : null;
-        startAutoCallTranscription(micStream);
-      } catch {
-        startAutoCallTranscription(null);
-      }
+      setCallStatus('Appel en cours');
       return;
     }
 
-    setCallStatus('Connexion caméra et micro...');
+    setCallStatus('Appel en cours');
     let localStream: MediaStream | null = null;
     try {
       if (navigator.mediaDevices?.getUserMedia) {
         localStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
         streamRef.current = localStream;
         if (videoRef.current) videoRef.current.srcObject = localStream;
-      } else {
-        setCallStatus('Caméra indisponible (HTTPS ou APK requis)');
       }
     } catch {
-      setCallStatus('Caméra refusée : mode audio / transcription actif');
+      // audio/text fallback
     }
-
-    // Start automatic transcription as soon as call begins
-    startAutoCallTranscription(localStream);
 
     try {
       const { default: PeerCtor } = await import('peerjs');
@@ -608,20 +656,16 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       peerRef.current = peer;
       peer.on('open', (id) => {
         setMyPeerId(id);
-        setCallStatus('Appel en cours (transcription auto active)');
+        setCallStatus('Appel en cours');
       });
       peer.on('call', (incoming) => {
         incoming.answer(streamRef.current || new MediaStream());
         incoming.on('stream', (rStream) => {
           addRemoteParticipant(incoming.peer, rStream);
-          setCallStatus('Participants connectés');
         });
       });
-      peer.on('error', () => {
-        setCallStatus('Appel local actif');
-      });
     } catch {
-      setCallStatus('Appel local actif');
+      // ignore
     }
     setInCall(true);
   };
@@ -662,27 +706,10 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       : `${base}?room=${encodeURIComponent(myPeerId || sfuRoomName)}`;
   };
 
-  const shareInvite = (channel: 'copy' | 'whatsapp' | 'telegram' | 'gmail' | 'native') => {
-    const url = getCallInviteUrl();
-    const msg = `Rejoignez mon appel vidéo REava : ${url}`;
-    if (channel === 'copy') {
-      navigator.clipboard?.writeText(url);
-      setCopiedLink(true);
-      notify('Lien d’invitation copié');
-      setTimeout(() => setCopiedLink(false), 1800);
-    } else if (channel === 'whatsapp') {
-      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
-    } else if (channel === 'telegram') {
-      window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent('Rejoignez mon appel vidéo REava')}`, '_blank', 'noopener');
-    } else if (channel === 'gmail') {
-      window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent('Invitation appel vidéo REava')}&body=${encodeURIComponent(msg)}`, '_blank', 'noopener');
-    } else if (channel === 'native') {
-      if (navigator.share) {
-        navigator.share({ title: 'Appel vidéo REava', text: 'Rejoignez mon appel vidéo REava', url }).catch(() => {});
-      } else {
-        navigator.clipboard?.writeText(url);
-        notify('Lien copié');
-      }
+  const triggerUniversalShare = (title: string, text: string, url?: string) => {
+    const openedNative = openNativeShare(title, text, url);
+    if (!openedNative) {
+      setShareModalData({ title, text, url });
     }
   };
 
@@ -690,14 +717,15 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     playCallEndChime();
     setAiBusy(true);
     try {
-      await syncLiveCallNote(callTranscript || 'Appel vidéo terminé.', callAudioBlob);
+      if (callTranscript.trim() || callAudioBlob) {
+        await syncLiveCallNote(callTranscript, callAudioBlob);
+      }
       const id = liveCallNoteIdRef.current;
       stopMobileCall();
-      if (id) {
+      if (id && (callTranscript.trim() || callAudioBlob)) {
         setOpenNoteId(id);
         setTab('notes');
       }
-      notify('RAW et résumé IA enregistrés dans vos notes');
     } finally {
       setAiBusy(false);
     }
@@ -876,14 +904,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
 
                 <div className="flex gap-2">
                   <button
-                    onClick={() => {
-                      if (navigator.share) {
-                        navigator.share({ title: openNote.title, text: openNote.content }).catch(() => {});
-                      } else {
-                        navigator.clipboard?.writeText(`${openNote.title}\n\n${openNote.content}`);
-                        notify('Copié dans le presse-papiers');
-                      }
-                    }}
+                    onClick={() => triggerUniversalShare(openNote.title, openNote.content)}
                     className="flex-1 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <Share2 className="w-4 h-4" /> Partager
@@ -1007,7 +1028,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     }}
                     className={`py-2 rounded-xl transition ${callMode === 'p2p' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-400'}`}
                   >
-                    Direct (2-4 pers.)
+                    Direct
                   </button>
                   <button
                     onClick={() => {
@@ -1016,30 +1037,27 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     }}
                     className={`py-2 rounded-xl transition ${callMode === 'sfu' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-400'}`}
                   >
-                    Grande Salle (10+)
+                    Grande Salle
                   </button>
                 </div>
 
-                {/* Status Bar + Single Clean Share Button (uses native Android/iOS sheet for WhatsApp, Telegram, Gmail...) */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
+                {/* Minimal Status Bar + Small Blue Square Share Button */}
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs min-h-[42px]">
                   <span className="flex items-center gap-1.5 font-semibold truncate">
-                    <Radio className={`w-3.5 h-3.5 ${inCall ? 'text-emerald-500 animate-pulse' : 'text-slate-400'}`} />
-                    {callStatus}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {callTranscribing && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500">
-                        REC
-                      </span>
+                    {callStatus && (
+                      <>
+                        <Radio className={`w-3.5 h-3.5 ${inCall ? 'text-emerald-500 animate-pulse' : 'text-slate-400'}`} />
+                        {callStatus}
+                      </>
                     )}
-                    <button
-                      onClick={() => shareInvite('native')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold"
-                    >
-                      {copiedLink ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
-                      Partager
-                    </button>
-                  </div>
+                  </span>
+                  <button
+                    onClick={() => triggerUniversalShare('Appel vidéo REava', 'Rejoignez mon appel vidéo REava', getCallInviteUrl())}
+                    aria-label="Partager le lien"
+                    className="w-8 h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shrink-0 transition"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
                 </div>
 
                 {/* Video Stage */}
@@ -1049,7 +1067,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                       <input
                         value={sfuRoomName}
                         onChange={(e) => setSfuRoomName(e.target.value.replace(/[^a-zA-Z0-9-_]/g, ''))}
-                        placeholder="Nom de la salle..."
+                        placeholder="Nom de la salle"
                         className="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs"
                       />
                       <a
@@ -1063,7 +1081,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     </div>
                     {sfuActive ? (
                       <iframe
-                        title="REava Grande Salle Vidéo"
+                        title="REava Grande Salle"
                         src={`https://meet.ffmuc.net/${encodeURIComponent(sfuRoomName)}#config.prejoinPageEnabled=false`}
                         allow="camera; microphone; fullscreen; display-capture; autoplay"
                         className="w-full h-64 rounded-2xl border border-slate-300 dark:border-slate-700 bg-black"
@@ -1071,8 +1089,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     ) : (
                       <div className="h-44 rounded-2xl bg-slate-900 text-white flex flex-col items-center justify-center p-4 text-center">
                         <Users className="w-8 h-8 text-cyan-400 mb-2" />
-                        <p className="text-sm font-bold">Grande salle WebRTC (10+ participants)</p>
-                        <p className="text-xs text-slate-400 mt-1">Transcription auto et signal sonore au démarrage</p>
+                        <p className="text-sm font-bold">Grande Salle</p>
                       </div>
                     )}
                   </div>
@@ -1084,8 +1101,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                         {!inCall && (
                           <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-4 text-center">
                             <Video className="w-8 h-8 text-cyan-400 mb-2" />
-                            <p className="text-sm font-bold text-white">Appel vidéo direct</p>
-                            <p className="text-xs mt-1">Transcription automatique dès le démarrage</p>
+                            <p className="text-sm font-bold text-white">Appel vidéo</p>
                           </div>
                         )}
                         <span className="absolute bottom-1.5 left-2 text-[10px] px-2 py-0.5 rounded bg-black/60 text-white">Vous</span>
@@ -1100,7 +1116,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                         <input
                           value={remotePeerInput}
                           onChange={(e) => setRemotePeerInput(e.target.value)}
-                          placeholder="ID du participant à inviter..."
+                          placeholder="ID du participant"
                           className="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none"
                         />
                         <button onClick={joinRemotePeer} className="px-3 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold">
@@ -1115,11 +1131,11 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                 <div className="flex items-center gap-2">
                   {!inCall ? (
                     <button onClick={() => startMobileCall()} className="flex-1 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
-                      <PhoneCall className="w-4 h-4" /> Démarrer l’appel
+                      <PhoneCall className="w-4 h-4" /> Démarrer
                     </button>
                   ) : (
                     <button onClick={finalizeCallNote} disabled={aiBusy} className="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
-                      <PhoneOff className="w-4 h-4" /> Terminer et Sauver
+                      <PhoneOff className="w-4 h-4" /> Terminer
                     </button>
                   )}
                   {callMode === 'p2p' && (
@@ -1153,10 +1169,21 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   )}
                 </div>
 
-                {/* Live RAW Transcript (auto-saved) + Live AI Summary BELOW */}
+                {/* Transcription + Subtle Small Square Mic Button + Summary BELOW */}
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-600 dark:text-slate-300">Transcription brute (auto-sauvegardée)</span>
+                    <span className="font-bold text-slate-600 dark:text-slate-300">Transcription</span>
+                    <button
+                      onClick={toggleCallTranscription}
+                      aria-label="Démarrer ou arrêter la transcription"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                        callTranscribing
+                          ? 'bg-amber-300/30 text-amber-500 animate-pulse'
+                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {callTranscribing ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
                   </div>
                   <textarea
                     value={callTranscript}
@@ -1165,13 +1192,13 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                       if (liveCallNoteIdRef.current) void syncLiveCallNote(e.target.value);
                     }}
                     rows={4}
-                    placeholder="Dès que l’appel démarre, la discussion s’enregistre ici automatiquement..."
+                    placeholder=""
                     className="w-full p-3 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none"
                   />
 
                   {callLiveSummary && (
                     <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-xs">
-                      <div className="font-bold text-indigo-700 dark:text-indigo-300 mb-1">Résumé IA en direct</div>
+                      <div className="font-bold text-indigo-700 dark:text-indigo-300 mb-1">Résumé</div>
                       <p className="text-slate-800 dark:text-indigo-100">{callLiveSummary}</p>
                     </div>
                   )}
@@ -1244,6 +1271,54 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
         </nav>
 
         <AISettingsModal open={aiOpen} onClose={() => setAiOpen(false)} />
+
+        {/* Fallback Share Sheet for Desktop browsers without native share */}
+        {shareModalData && (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4" onClick={() => setShareModalData(null)}>
+            <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 shadow-2xl">
+              <div className="font-bold text-sm text-center">Partager via</div>
+              <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(`${shareModalData.text}${shareModalData.url ? `\n${shareModalData.url}` : ''}`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setShareModalData(null)}
+                  className="py-2.5 rounded-xl bg-emerald-600 text-white text-center"
+                >
+                  WhatsApp
+                </a>
+                <a
+                  href={`https://t.me/share/url?url=${encodeURIComponent(shareModalData.url || '')}&text=${encodeURIComponent(shareModalData.text)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setShareModalData(null)}
+                  className="py-2.5 rounded-xl bg-sky-500 text-white text-center"
+                >
+                  Telegram
+                </a>
+                <a
+                  href={`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(shareModalData.title)}&body=${encodeURIComponent(`${shareModalData.text}${shareModalData.url ? `\n${shareModalData.url}` : ''}`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setShareModalData(null)}
+                  className="py-2.5 rounded-xl bg-rose-600 text-white text-center"
+                >
+                  Gmail
+                </a>
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(shareModalData.url || shareModalData.text);
+                    notify('Copié');
+                    setShareModalData(null);
+                  }}
+                  className="py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-center"
+                >
+                  Copier
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
