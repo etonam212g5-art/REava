@@ -1,0 +1,33 @@
+name: Deploy REava Suite to GitHub Pages (HTTPS)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build REava Hub + REava Notes Mobile for GitHub Pages
+        run: |
+          VITE_BASE_PATH=/REava/ npm run build:hub
+          VITE_BASE_PATH=/REava/mobile/ npm run build:notes-mobile
+          mkdir -p pages-dist/mobile
