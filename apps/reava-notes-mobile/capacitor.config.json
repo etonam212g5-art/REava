@@ -1,0 +1,14 @@
+{
+  "appId": "com.reava.notes",
+  "appName": "REava Notes",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
