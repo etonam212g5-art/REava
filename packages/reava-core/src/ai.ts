@@ -250,3 +250,101 @@ export async function analyzeMeetingTranscript(transcript: string): Promise<Meet
   }
   return localAnalyzeMeeting(transcript);
 }
+
+export function playCallStartChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.001, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.24);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 900);
+  } catch {
+    // ignore audio autoplay restrictions
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || '');
+      resolve(res.includes(',') ? res.split(',')[1] : res);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function transcribeAudioBlob(blob: Blob, lang = 'fr'): Promise<{ text: string; provider: string; error?: string }> {
+  const cfg = getAIConfig();
+  const mimeType = blob.type || 'audio/webm';
+
+  if (cfg.provider === 'gemini' && cfg.apiKey?.trim()) {
+    try {
+      const base64 = await blobToBase64(blob);
+      const model = cfg.model || 'gemini-2.0-flash';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: `Transcris fidèlement cet enregistrement audio en ${lang === 'en' ? 'anglais' : 'français'}. Renvoie uniquement le texte transcrit, sans commentaire.` },
+                { inlineData: { mimeType: mimeType.split(';')[0], data: base64 } },
+              ],
+            },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (text) return { text, provider: 'gemini' };
+    } catch (err) {
+      return { text: '', provider: 'gemini', error: `Erreur Gemini : ${String(err)}` };
+    }
+  }
+
+  if ((cfg.provider === 'openai' || cfg.provider === 'custom') && cfg.apiKey?.trim()) {
+    try {
+      const base = (cfg.provider === 'custom' && cfg.baseUrl ? cfg.baseUrl : 'https://api.openai.com/v1').replace(/\/$/, '');
+      const form = new FormData();
+      form.append('file', blob, mimeType.includes('mp4') ? 'audio.mp4' : 'audio.webm');
+      form.append('model', 'whisper-1');
+      form.append('language', lang);
+      const res = await fetch(`${base}/audio/transcriptions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.apiKey.trim()}` },
+        body: form,
+      });
+      if (!res.ok) throw new Error(`Whisper HTTP ${res.status}`);
+      const data = await res.json();
+      if (data?.text) return { text: String(data.text).trim(), provider: 'whisper' };
+    } catch (err) {
+      return { text: '', provider: 'whisper', error: `Erreur Whisper : ${String(err)}` };
+    }
+  }
+
+  return {
+    text: '',
+    provider: 'local',
+    error: 'Pour transcrire un fichier audio enregistré, configurez une clé gratuite Google Gemini (aistudio.google.com) ou OpenAI dans Paramètres API.',
+  };
+}

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {
   ReavaLogo, ThemeToggle, AISettingsModal, ReavaErrorBoundary,
-  dbGet, dbSet, analyzeMeetingTranscript, type MeetingAnalysis
+  dbGet, dbSet, analyzeMeetingTranscript, playCallStartChime, type MeetingAnalysis
 } from '@reava/core';
 import { INITIAL_NOTES, type ReavaNote } from './types';
 
@@ -244,7 +244,8 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   const startCall = async () => {
-    setCallStatus('Initialisation caméra & WebRTC...');
+    playCallStartChime();
+    setCallStatus('Initialisation caméra et WebRTC...');
     try {
       if (navigator.mediaDevices?.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
@@ -665,7 +666,7 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                     <span className="font-semibold">{callStatus}</span>
                   </div>
                   {myPeerId && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         onClick={() => {
                           const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(myPeerId)}`;
@@ -673,22 +674,35 @@ export function NotesApp({ embedded = false }: { embedded?: boolean }) {
                           setCopiedLink(true);
                           setTimeout(() => setCopiedLink(false), 1800);
                         }}
-                        className="inline-flex items-center gap-1.5 text-xs bg-cyan-600 hover:bg-cyan-500 px-2.5 py-1 rounded-lg font-semibold text-white"
+                        className="inline-flex items-center gap-1 text-xs bg-cyan-600 hover:bg-cyan-500 px-2.5 py-1 rounded-lg font-semibold text-white"
                       >
                         {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        {copiedLink ? 'Lien copié' : 'Copier le lien d’invitation'}
+                        {copiedLink ? 'Copié' : 'Lien'}
                       </button>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard?.writeText(myPeerId);
-                          setCopiedId(true);
-                          setTimeout(() => setCopiedId(false), 1500);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg font-mono text-cyan-300"
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(`Rejoignez mon appel vidéo REava : ${window.location.origin}${window.location.pathname}?room=${myPeerId}`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs bg-emerald-600 hover:bg-emerald-500 px-2 py-1 rounded-lg font-semibold text-white"
                       >
-                        {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        {myPeerId.slice(0, 10)}
-                      </button>
+                        WhatsApp
+                      </a>
+                      <a
+                        href={`https://t.me/share/url?url=${encodeURIComponent(`${window.location.origin}${window.location.pathname}?room=${myPeerId}`)}&text=${encodeURIComponent('Appel vidéo REava')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs bg-sky-500 hover:bg-sky-400 px-2 py-1 rounded-lg font-semibold text-white"
+                      >
+                        Telegram
+                      </a>
+                      <a
+                        href={`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent('Invitation appel vidéo REava')}&body=${encodeURIComponent(`Rejoignez mon appel vidéo REava : ${window.location.origin}${window.location.pathname}?room=${myPeerId}`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs bg-rose-600 hover:bg-rose-500 px-2 py-1 rounded-lg font-semibold text-white"
+                      >
+                        Gmail
+                      </a>
                     </div>
                   )}
                 </div>

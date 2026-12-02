@@ -3,11 +3,11 @@ import type Peer from 'peerjs';
 import {
   BookOpen, Video, VideoOff, Mic, MicOff, Sparkles, Plus, Search, CheckCircle2, Circle,
   ChevronLeft, PhoneCall, PhoneOff, Settings, Smartphone, Share2, Trash2, Save, Check,
-  Copy, Users, RefreshCw, Sun, Moon, Radio, ExternalLink
+  Copy, Users, RefreshCw, Sun, Moon, Radio, ExternalLink, Volume2, Mail, Send, MessageCircle
 } from 'lucide-react';
 import {
   ReavaLogo, AISettingsModal, ReavaErrorBoundary, useReavaTheme,
-  dbGet, dbSet, analyzeMeetingTranscript
+  dbGet, dbSet, analyzeMeetingTranscript, transcribeAudioBlob, playCallStartChime
 } from '@reava/core';
 
 interface MobileNote {
@@ -18,6 +18,7 @@ interface MobileNote {
   summary?: string;
   actionItems?: { owner: string; task: string; deadline: string; done?: boolean }[];
   tags: string[];
+  audioBlobKey?: string;
   source?: 'manual' | 'video-call' | 'voice-mobile';
   updatedAt: number;
 }
@@ -27,11 +28,16 @@ interface RemoteParticipant {
   stream: MediaStream;
 }
 
+type SpeechEvent = {
+  resultIndex?: number;
+  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+};
+
 type SpeechRec = {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onresult: ((ev: SpeechEvent) => void) | null;
   onerror: ((ev: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -58,6 +64,33 @@ function RemoteVideoTile({ participant }: { participant: RemoteParticipant }) {
   );
 }
 
+function SavedAudioPlayer({ blobKey }: { blobKey: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let created: string | null = null;
+    (async () => {
+      const blob = await dbGet<Blob>('notes', blobKey);
+      if (blob) {
+        created = URL.createObjectURL(blob);
+        setUrl(created);
+      }
+    })();
+    return () => {
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [blobKey]);
+
+  if (!url) return null;
+  return (
+    <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
+      <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-cyan-400">
+        <Volume2 className="w-4 h-4" /> Enregistrement audio sauvegardé
+      </div>
+      <audio controls src={url} className="w-full" />
+    </div>
+  );
+}
+
 const DEFAULT_MOBILE_NOTES: MobileNote[] = [
   {
     id: 'mob-1',
@@ -65,11 +98,11 @@ const DEFAULT_MOBILE_NOTES: MobileNote[] = [
     folder: 'Idées',
     source: 'voice-mobile',
     tags: ['Mobile'],
-    summary: 'Utilisez les onglets en bas pour prendre des notes, dicter à la voix ou lancer une visioconférence multi-participants.',
+    summary: 'Utilisez les onglets en bas pour prendre des notes, enregistrer/transcrire des audios ou lancer une visioconférence multi-participants.',
     actionItems: [
-      { owner: 'Vous', task: 'Tester la dictée vocale et la sauvegarde manuelle', deadline: 'Aujourd’hui', done: false },
+      { owner: 'Vous', task: 'Tester l’enregistrement audio et la visioconférence', deadline: 'Aujourd’hui', done: false },
     ],
-    content: 'Toutes vos notes sont enregistrées localement sur votre téléphone. La synthèse IA s’affiche en bas de la note.',
+    content: 'Toutes vos notes et audios sont enregistrés localement sur votre téléphone. La synthèse IA s’affiche en bas de la note.',
     updatedAt: Date.now(),
   },
 ];
@@ -84,13 +117,16 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   const [aiBusy, setAiBusy] = useState(false);
   const [savedToast, setSavedToast] = useState('');
 
-  // Voice Quick Capture (SpeechRecognition + MediaRecorder audio fallback)
+  // Voice & Audio Recording state
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [voiceTitle, setVoiceTitle] = useState('');
   const [voiceDraft, setVoiceDraft] = useState('');
   const [recordingAudio, setRecordingAudio] = useState(false);
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [transcribingAudio, setTranscribingAudio] = useState(false);
+  const [voiceStatusMsg, setVoiceStatusMsg] = useState('');
   const recRef = useRef<SpeechRec | null>(null);
   const keepListeningRef = useRef(false);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
@@ -109,7 +145,9 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   const [remoteParticipants, setRemoteParticipants] = useState<RemoteParticipant[]>([]);
   const [callStatus, setCallStatus] = useState('Prêt');
   const [callTranscript, setCallTranscript] = useState('');
+  const [callLiveSummary, setCallLiveSummary] = useState('');
   const [callTranscribing, setCallTranscribing] = useState(false);
+  const [callAudioBlob, setCallAudioBlob] = useState<Blob | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -117,10 +155,13 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   const peerRef = useRef<Peer | null>(null);
   const callSpeechRef = useRef<SpeechRec | null>(null);
   const keepCallSpeechRef = useRef(false);
+  const callRecorderRef = useRef<MediaRecorder | null>(null);
+  const callAudioChunksRef = useRef<Blob[]>([]);
+  const liveCallNoteIdRef = useRef<string | null>(null);
 
   const notify = (msg: string) => {
     setSavedToast(msg);
-    setTimeout(() => setSavedToast(''), 2000);
+    setTimeout(() => setSavedToast(''), 2400);
   };
 
   useEffect(() => {
@@ -158,19 +199,113 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   const openNote = notes.find((n) => n.id === openNoteId) || null;
-
   const isSecure = typeof window !== 'undefined' && (window.isSecureContext || window.location.hostname === 'localhost');
 
-  // --- Voice Dictation (Continuous, non-overwriting) ---
+  // Helper: sync live call RAW transcript + AI summary continuously into the active Call Note
+  const syncLiveCallNote = async (rawText: string, extraAudioBlob?: Blob | null) => {
+    const noteId = liveCallNoteIdRef.current;
+    if (!noteId) return;
+    let audioBlobKey: string | undefined;
+    if (extraAudioBlob) {
+      audioBlobKey = `audio-${noteId}`;
+      await dbSet('notes', audioBlobKey, extraAudioBlob);
+    }
+
+    let summaryText = callLiveSummary;
+    let actionItems: MobileNote['actionItems'];
+    if (rawText.trim().length > 20) {
+      const analysis = await analyzeMeetingTranscript(rawText);
+      summaryText = analysis.executiveSummary;
+      actionItems = analysis.actionItems.map((a) => ({ ...a, done: false }));
+      setCallLiveSummary(summaryText);
+    }
+
+    setNotes((prev) => {
+      const exists = prev.some((n) => n.id === noteId);
+      const updatedNote: MobileNote = {
+        id: noteId,
+        title: `Appel vidéo du ${new Date().toLocaleDateString('fr-FR')} ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`,
+        folder: 'Réunions',
+        source: 'video-call',
+        content: rawText,
+        summary: summaryText || undefined,
+        actionItems,
+        tags: ['Visio', 'Auto'],
+        ...(audioBlobKey ? { audioBlobKey } : {}),
+        updatedAt: Date.now(),
+      };
+      const next = exists
+        ? prev.map((n) => (n.id === noteId ? { ...n, ...updatedNote, title: n.title } : n))
+        : [updatedNote, ...prev];
+      void dbSet('notes', 'all_notes', next);
+      return next;
+    });
+  };
+
+  // --- Voice Dictation (ev.resultIndex fix for Android Chrome) ---
+  const startSpeechEngine = (
+    onFinal: (text: string) => void,
+    onInterim: (text: string) => void,
+    keepRef: React.MutableRefObject<boolean>,
+    onStopped: () => void,
+    onErr?: (code: string) => void
+  ): SpeechRec | null => {
+    const SR = getSpeechRec();
+    if (!SR) {
+      onErr?.('unsupported');
+      return null;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'fr-FR';
+    rec.onresult = (ev) => {
+      let interim = '';
+      const startIdx = ev.resultIndex ?? 0;
+      for (let i = startIdx; i < ev.results.length; i++) {
+        const res = ev.results[i];
+        const txt = res[0]?.transcript?.trim() || '';
+        if (!txt) continue;
+        if (res.isFinal) {
+          onFinal(txt);
+        } else {
+          interim += `${txt} `;
+        }
+      }
+      onInterim(interim.trim());
+    };
+    rec.onerror = (e) => {
+      onErr?.(e.error || 'error');
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        keepRef.current = false;
+        onStopped();
+      }
+    };
+    rec.onend = () => {
+      if (keepRef.current) {
+        try {
+          rec.start();
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      onStopped();
+    };
+    try {
+      keepRef.current = true;
+      rec.start();
+      return rec;
+    } catch {
+      onErr?.('start-failed');
+      return null;
+    }
+  };
+
   const toggleQuickVoice = () => {
     navigator.vibrate?.(12);
     if (!isSecure) {
       notify('Le micro exige HTTPS ou l’APK Android');
-      return;
-    }
-    const SR = getSpeechRec();
-    if (!SR) {
-      notify('Dictée non supportée ici : utilisez Enregistrer Audio');
       return;
     }
     if (listening) {
@@ -180,46 +315,28 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       setInterimText('');
       return;
     }
-    const rec = new SR();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = 'fr-FR';
-    rec.onresult = (ev) => {
-      let interim = '';
-      for (let i = 0; i < ev.results.length; i++) {
-        if (!ev.results[i].isFinal) interim += ev.results[i][0].transcript;
-      }
-      setInterimText(interim.trim());
-      const last = ev.results[ev.results.length - 1];
-      if (last?.isFinal) {
-        const spoken = last[0].transcript.trim();
-        if (spoken) {
-          setVoiceDraft((prev) => `${prev}${prev ? '\n' : ''}${spoken}`);
-          setInterimText('');
+    setVoiceStatusMsg('');
+    const rec = startSpeechEngine(
+      (spoken) => {
+        setVoiceDraft((prev) => `${prev}${prev ? '\n' : ''}${spoken}`);
+        setInterimText('');
+      },
+      (interim) => setInterimText(interim),
+      keepListeningRef,
+      () => {
+        setListening(false);
+        setInterimText('');
+      },
+      (code) => {
+        if (code === 'unsupported' || code === 'service-not-allowed') {
+          setVoiceStatusMsg('Reconnaissance navigateur indisponible sur cet appareil : utilisez Enregistrer Audio puis Transcrire (IA).');
         }
       }
-    };
-    rec.onerror = () => {
-      keepListeningRef.current = false;
-      setListening(false);
-      setInterimText('');
-    };
-    rec.onend = () => {
-      if (keepListeningRef.current) {
-        try {
-          rec.start();
-          return;
-        } catch {
-          // ignore
-        }
-      }
-      setListening(false);
-      setInterimText('');
-    };
-    keepListeningRef.current = true;
-    rec.start();
-    recRef.current = rec;
-    setListening(true);
+    );
+    if (rec) {
+      recRef.current = rec;
+      setListening(true);
+    }
   };
 
   const toggleAudioMemo = async () => {
@@ -227,6 +344,11 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     if (recordingAudio) {
       mediaRecRef.current?.stop();
       setRecordingAudio(false);
+      if (listening) {
+        keepListeningRef.current = false;
+        recRef.current?.stop();
+        setListening(false);
+      }
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -235,67 +357,127 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       audioChunksRef.current = [];
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
-      rec.onstop = () => {
+      rec.onstop = async () => {
         const blob = new Blob(audioChunksRef.current, { type: mime || 'audio/webm' });
+        setAudioBlob(blob);
         if (audioUrl) URL.revokeObjectURL(audioUrl);
         setAudioUrl(URL.createObjectURL(blob));
         stream.getTracks().forEach((t) => t.stop());
-        notify('Mémo audio enregistré');
+        notify('Audio enregistré : vous pouvez le transcrire et le sauvegarder');
+
+        // Auto-transcribe immediately if Gemini/OpenAI API key is configured
+        setTranscribingAudio(true);
+        const tr = await transcribeAudioBlob(blob, 'fr');
+        setTranscribingAudio(false);
+        if (tr.text) {
+          setVoiceDraft((prev) => `${prev}${prev ? '\n' : ''}${tr.text}`);
+          setVoiceStatusMsg(`Audio transcrit automatiquement (${tr.provider})`);
+        } else if (tr.error) {
+          setVoiceStatusMsg(tr.error);
+        }
       };
-      rec.start();
+      rec.start(1000);
       mediaRecRef.current = rec;
       setRecordingAudio(true);
+      setVoiceStatusMsg('Enregistrement audio en cours...');
+
+      // Also run live browser SpeechRecognition in parallel if supported
+      if (!listening) {
+        const sp = startSpeechEngine(
+          (spoken) => setVoiceDraft((prev) => `${prev}${prev ? '\n' : ''}${spoken}`),
+          (interim) => setInterimText(interim),
+          keepListeningRef,
+          () => setListening(false)
+        );
+        if (sp) {
+          recRef.current = sp;
+          setListening(true);
+        }
+      }
     } catch {
       notify('Autorisation micro refusée');
     }
   };
 
-  const saveVoiceNote = async (withAI: boolean) => {
-    if (!voiceDraft.trim() || aiBusy) return;
+  const handleManualTranscribeAudio = async () => {
+    if (!audioBlob || transcribingAudio) return;
+    setTranscribingAudio(true);
+    setVoiceStatusMsg('Transcription de l’audio en cours...');
+    const tr = await transcribeAudioBlob(audioBlob, 'fr');
+    setTranscribingAudio(false);
+    if (tr.text) {
+      setVoiceDraft((prev) => `${prev}${prev ? '\n' : ''}${tr.text}`);
+      setVoiceStatusMsg(`Transcrit avec succès (${tr.provider})`);
+      notify('Audio transcrit');
+    } else {
+      setVoiceStatusMsg(tr.error || 'Impossible de transcrire : configurez une clé Gemini ou OpenAI dans Réglages.');
+      notify('Clé API Gemini ou OpenAI requise pour transcrire');
+    }
+  };
+
+  const saveVoiceOrAudioNote = async (withAI: boolean) => {
+    if (!voiceDraft.trim() && !audioBlob) {
+      notify('Dictez du texte ou enregistrez un audio d’abord');
+      return;
+    }
+    if (aiBusy) return;
     setAiBusy(true);
     try {
+      const noteId = `mob-${Date.now()}`;
+      let audioBlobKey: string | undefined;
+      if (audioBlob) {
+        audioBlobKey = `audio-${noteId}`;
+        await dbSet('notes', audioBlobKey, audioBlob);
+      }
+
+      const contentText = voiceDraft.trim() || 'Enregistrement audio sauvegardé.';
+      let title = voiceTitle.trim() || (audioBlob ? `Audio du ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Note vocale ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
       let summary: string | undefined;
       let actionItems: MobileNote['actionItems'];
-      let title = voiceTitle.trim() || `Note vocale du ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
-      let tags = ['Mobile', 'Vocal'];
+      let tags = audioBlob ? ['Audio', 'Mobile'] : ['Vocal', 'Mobile'];
 
-      if (withAI) {
+      if (withAI && voiceDraft.trim()) {
         const res = await analyzeMeetingTranscript(voiceDraft);
-        title = voiceTitle.trim() || res.title;
+        if (!voiceTitle.trim()) title = res.title;
         summary = res.executiveSummary;
         actionItems = res.actionItems.map((a) => ({ ...a, done: false }));
-        tags = res.tags;
+        tags = Array.from(new Set([...tags, ...res.tags]));
       }
 
       const n: MobileNote = {
-        id: `mob-${Date.now()}`,
+        id: noteId,
         title,
         folder: withAI ? 'Réunions' : 'Idées',
         source: 'voice-mobile',
-        content: voiceDraft,
+        content: contentText,
         summary,
         actionItems,
         tags,
+        audioBlobKey,
         updatedAt: Date.now(),
       };
       persist([n, ...notes]);
       setVoiceTitle('');
       setVoiceDraft('');
+      setAudioBlob(null);
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      setAudioUrl(null);
+      setVoiceStatusMsg('');
       setOpenNoteId(n.id);
       setTab('notes');
-      notify('Note enregistrée');
+      notify('Audio et note sauvegardés');
     } finally {
       setAiBusy(false);
     }
   };
 
-  // --- Multi-Participant Video Call ---
+  // --- Multi-Participant Video Call (Start sound + Auto-transcription + Continuous RAW + Summary below) ---
   const stopMobileCall = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
@@ -303,11 +485,14 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     peerRef.current = null;
     keepCallSpeechRef.current = false;
     callSpeechRef.current?.stop();
+    if (callRecorderRef.current && callRecorderRef.current.state !== 'inactive') {
+      callRecorderRef.current.stop();
+    }
     setCallTranscribing(false);
     setRemoteParticipants([]);
     setInCall(false);
     setSfuActive(false);
-    setCallStatus('Appel terminé');
+    setCallStatus('Appel terminé (notes sauvegardées)');
   };
 
   const addRemoteParticipant = (peerId: string, stream: MediaStream) => {
@@ -317,21 +502,93 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     });
   };
 
+  const startAutoCallTranscription = (mediaStream?: MediaStream | null) => {
+    // 1. Live Web Speech API transcription
+    const sp = startSpeechEngine(
+      (spoken) => {
+        const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        setCallTranscript((prev) => {
+          const next = `${prev}${prev ? '\n' : ''}[${ts}] ${spoken}`;
+          void syncLiveCallNote(next);
+          return next;
+        });
+      },
+      () => {},
+      keepCallSpeechRef,
+      () => setCallTranscribing(false)
+    );
+    if (sp) {
+      callSpeechRef.current = sp;
+      setCallTranscribing(true);
+    }
+
+    // 2. Parallel audio recorder on call audio so Gemini/Whisper can transcribe on end even if Web Speech isn't supported
+    if (mediaStream && mediaStream.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
+      try {
+        const audioOnly = new MediaStream(mediaStream.getAudioTracks());
+        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+        const rec = new MediaRecorder(audioOnly, mime ? { mimeType: mime } : undefined);
+        callAudioChunksRef.current = [];
+        rec.ondataavailable = (e) => {
+          if (e.data.size > 0) callAudioChunksRef.current.push(e.data);
+        };
+        rec.onstop = async () => {
+          const blob = new Blob(callAudioChunksRef.current, { type: mime || 'audio/webm' });
+          if (blob.size > 500) {
+            setCallAudioBlob(blob);
+            const tr = await transcribeAudioBlob(blob, 'fr');
+            if (tr.text) {
+              setCallTranscript((prev) => {
+                const next = prev ? `${prev}\n[Audio complet] ${tr.text}` : tr.text;
+                void syncLiveCallNote(next, blob);
+                return next;
+              });
+            } else {
+              void syncLiveCallNote(callTranscript || 'Enregistrement audio de l’appel vidéo.', blob);
+            }
+          }
+        };
+        rec.start(2000);
+        callRecorderRef.current = rec;
+      } catch {
+        // ignore recorder errors
+      }
+    }
+  };
+
   const startMobileCall = async (facing: 'user' | 'environment' = facingMode) => {
     navigator.vibrate?.(15);
+    playCallStartChime();
+
+    // Create live auto-saving Call Note immediately when call starts
+    const newNoteId = `mob-call-${Date.now()}`;
+    liveCallNoteIdRef.current = newNoteId;
+    setCallTranscript('');
+    setCallLiveSummary('');
+    setCallAudioBlob(null);
+    void syncLiveCallNote('Début de l’appel vidéo.');
+
     if (callMode === 'sfu') {
       setSfuActive(true);
       setInCall(true);
       setCallStatus(`Grande salle active : ${sfuRoomName}`);
+      // Start auto transcription immediately
+      try {
+        const micStream = navigator.mediaDevices?.getUserMedia ? await navigator.mediaDevices.getUserMedia({ audio: true }) : null;
+        startAutoCallTranscription(micStream);
+      } catch {
+        startAutoCallTranscription(null);
+      }
       return;
     }
 
     setCallStatus('Connexion caméra et micro...');
+    let localStream: MediaStream | null = null;
     try {
       if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
-        streamRef.current = stream;
-        if (videoRef.current) videoRef.current.srcObject = stream;
+        localStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
+        streamRef.current = localStream;
+        if (videoRef.current) videoRef.current.srcObject = localStream;
       } else {
         setCallStatus('Caméra indisponible (HTTPS ou APK requis)');
       }
@@ -339,31 +596,32 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       setCallStatus('Caméra refusée : mode audio / transcription actif');
     }
 
+    // Start automatic transcription as soon as call begins
+    startAutoCallTranscription(localStream);
+
     try {
       const { default: PeerCtor } = await import('peerjs');
       const peer = new PeerCtor();
       peerRef.current = peer;
       peer.on('open', (id) => {
         setMyPeerId(id);
-        setCallStatus('En ligne : partagez le lien');
+        setCallStatus('Appel en cours (transcription auto active)');
       });
       peer.on('call', (incoming) => {
-        incoming.answer(localStreamOrEmpty());
+        incoming.answer(streamRef.current || new MediaStream());
         incoming.on('stream', (rStream) => {
           addRemoteParticipant(incoming.peer, rStream);
           setCallStatus('Participants connectés');
         });
       });
       peer.on('error', () => {
-        setCallStatus('Salle locale prête');
+        setCallStatus('Appel local actif');
       });
     } catch {
-      setCallStatus('Salle locale prête');
+      setCallStatus('Appel local actif');
     }
     setInCall(true);
   };
-
-  const localStreamOrEmpty = () => streamRef.current || new MediaStream();
 
   const joinRemotePeer = () => {
     if (!peerRef.current || !remotePeerInput.trim()) {
@@ -371,7 +629,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
       return;
     }
     const target = remotePeerInput.trim();
-    const call = peerRef.current.call(target, localStreamOrEmpty());
+    const call = peerRef.current.call(target, streamRef.current || new MediaStream());
     call?.on('stream', (rStream) => {
       addRemoteParticipant(target, rStream);
       setCallStatus(`Connecté (${remoteParticipants.length + 2} participants)`);
@@ -394,90 +652,48 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  const toggleCallSpeech = () => {
-    if (!isSecure) {
-      notify('La transcription exige HTTPS ou APK');
-      return;
-    }
-    const SR = getSpeechRec();
-    if (!SR) {
-      notify('Transcription vocale non supportée sur ce navigateur');
-      return;
-    }
-    if (callTranscribing) {
-      keepCallSpeechRef.current = false;
-      callSpeechRef.current?.stop();
-      setCallTranscribing(false);
-      return;
-    }
-    const rec = new SR();
-    rec.continuous = true;
-    rec.interimResults = false;
-    rec.lang = 'fr-FR';
-    rec.onresult = (ev) => {
-      const last = ev.results[ev.results.length - 1];
-      if (last?.isFinal) {
-        const txt = last[0].transcript.trim();
-        if (txt) {
-          const ts = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-          setCallTranscript((prev) => `${prev}${prev ? '\n' : ''}[${ts}] ${txt}`);
-        }
-      }
-    };
-    rec.onend = () => {
-      if (keepCallSpeechRef.current) {
-        try {
-          rec.start();
-          return;
-        } catch {
-          // ignore
-        }
-      }
-      setCallTranscribing(false);
-    };
-    keepCallSpeechRef.current = true;
-    rec.start();
-    callSpeechRef.current = rec;
-    setCallTranscribing(true);
-  };
-
-  const copyCallInviteLink = () => {
+  const getCallInviteUrl = () => {
     const base = `${window.location.origin}${window.location.pathname}`;
-    const url = callMode === 'sfu'
+    return callMode === 'sfu'
       ? `${base}?sfu=${encodeURIComponent(sfuRoomName)}`
-      : `${base}?room=${encodeURIComponent(myPeerId)}`;
-    navigator.clipboard?.writeText(url);
-    setCopiedLink(true);
-    notify('Lien d’invitation copié');
-    setTimeout(() => setCopiedLink(false), 1800);
+      : `${base}?room=${encodeURIComponent(myPeerId || sfuRoomName)}`;
   };
 
-  const saveCallNotes = async () => {
-    const text = callTranscript.trim();
-    if (!text) {
-      notify('Ajoutez ou transcrivez du texte avant de sauvegarder');
-      return;
+  const shareInvite = (channel: 'copy' | 'whatsapp' | 'telegram' | 'gmail' | 'native') => {
+    const url = getCallInviteUrl();
+    const msg = `Rejoignez mon appel vidéo REava : ${url}`;
+    if (channel === 'copy') {
+      navigator.clipboard?.writeText(url);
+      setCopiedLink(true);
+      notify('Lien d’invitation copié');
+      setTimeout(() => setCopiedLink(false), 1800);
+    } else if (channel === 'whatsapp') {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    } else if (channel === 'telegram') {
+      window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent('Rejoignez mon appel vidéo REava')}`, '_blank', 'noopener');
+    } else if (channel === 'gmail') {
+      window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent('Invitation appel vidéo REava')}&body=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    } else if (channel === 'native') {
+      if (navigator.share) {
+        navigator.share({ title: 'Appel vidéo REava', text: 'Rejoignez mon appel vidéo REava', url }).catch(() => {});
+      } else {
+        navigator.clipboard?.writeText(url);
+        notify('Lien copié');
+      }
     }
+  };
+
+  const finalizeCallNote = async () => {
     setAiBusy(true);
     try {
-      const res = await analyzeMeetingTranscript(text);
-      const n: MobileNote = {
-        id: `mob-call-${Date.now()}`,
-        title: res.title,
-        folder: 'Réunions',
-        source: 'video-call',
-        content: text,
-        summary: res.executiveSummary,
-        actionItems: res.actionItems.map((a) => ({ ...a, done: false })),
-        tags: [...res.tags, 'Visio'],
-        updatedAt: Date.now(),
-      };
-      persist([n, ...notes]);
-      setCallTranscript('');
+      await syncLiveCallNote(callTranscript || 'Appel vidéo terminé.', callAudioBlob);
+      const id = liveCallNoteIdRef.current;
       stopMobileCall();
-      setOpenNoteId(n.id);
-      setTab('notes');
-      notify('Compte-rendu enregistré');
+      if (id) {
+        setOpenNoteId(id);
+        setTab('notes');
+      }
+      notify('RAW et résumé IA enregistrés dans vos notes');
     } finally {
       setAiBusy(false);
     }
@@ -514,13 +730,6 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
             </button>
           </div>
         </header>
-
-        {/* Secure context warning banner if opened over non-HTTPS LAN IP */}
-        {!isSecure && (tab === 'voice' || tab === 'call') && (
-          <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200">
-            Connexion HTTP détectée : le navigateur bloque caméra et micro. Utilisez l’URL HTTPS ou l’APK Android.
-          </div>
-        )}
 
         {/* Main Scrollable Content */}
         <main className="flex-1 overflow-y-auto p-4 pb-24">
@@ -568,7 +777,10 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm text-slate-900 dark:text-white truncate">{n.title}</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 shrink-0">{n.folder}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {n.audioBlobKey && <Volume2 className="w-3.5 h-3.5 text-indigo-500" />}
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">{n.folder}</span>
+                        </div>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{n.content || n.summary || 'Note vide'}</p>
                     </button>
@@ -585,7 +797,9 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   className="w-full text-lg font-extrabold bg-transparent text-slate-900 dark:text-white outline-none"
                 />
 
-                {/* Main Note Editor FIRST */}
+                {openNote.audioBlobKey && <SavedAudioPlayer blobKey={openNote.audioBlobKey} />}
+
+                {/* RAW Note Content FIRST */}
                 <textarea
                   value={openNote.content}
                   onChange={(e) => persist(notes.map((n) => (n.id === openNote.id ? { ...n, content: e.target.value, updatedAt: Date.now() } : n)))}
@@ -594,7 +808,6 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   className="w-full p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-slate-100 leading-relaxed outline-none focus:border-indigo-500"
                 />
 
-                {/* Explicit Save + AI Summary + Share + Delete Actions */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => {
@@ -630,7 +843,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   </button>
                 </div>
 
-                {/* AI Summary & Action Items AT THE BOTTOM */}
+                {/* AI Summary & Action Items BELOW */}
                 {openNote.summary && (
                   <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-xs text-slate-800 dark:text-indigo-100">
                     <div className="font-bold text-indigo-700 dark:text-indigo-300 mb-1">Synthèse IA</div>
@@ -688,65 +901,92 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
             )}
 
             {tab === 'voice' && (
-              <div className="flex flex-col items-center text-center space-y-4 pt-2">
-                <h2 className="text-base font-extrabold">Dictée vocale et mémo audio</h2>
+              <div className="flex flex-col items-center text-center space-y-3.5 pt-1">
+                <h2 className="text-base font-extrabold">Dictée vocale et enregistreur audio</h2>
 
                 <div className="flex items-center gap-4">
                   <button
                     onClick={toggleQuickVoice}
-                    className={`w-20 h-20 rounded-full flex items-center justify-center shadow-xl transition text-white ${
-                      listening ? 'bg-rose-600 animate-pulse scale-105' : 'bg-indigo-600'
+                    className={`w-16 h-16 rounded-full flex items-center justify-center shadow-lg transition text-white ${
+                      listening ? 'bg-rose-600 animate-pulse' : 'bg-indigo-600'
                     }`}
+                    aria-label="Dictée vocale directe"
                   >
-                    {listening ? <MicOff className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
+                    {listening ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
                   </button>
                   <button
                     onClick={toggleAudioMemo}
-                    className={`px-4 py-3 rounded-2xl text-xs font-bold border ${
+                    className={`px-4 py-3.5 rounded-2xl text-xs font-bold border transition ${
                       recordingAudio
                         ? 'bg-rose-600 text-white border-rose-600 animate-pulse'
                         : 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900'
                     }`}
                   >
-                    {recordingAudio ? 'Arrêter Audio' : 'Enregistrer Audio'}
+                    {recordingAudio ? 'Arrêter l’enregistrement' : 'Enregistrer Audio'}
                   </button>
                 </div>
 
-                <span className="text-xs font-semibold text-indigo-600 dark:text-cyan-400">
-                  {listening ? (interimText || 'Écoute continue active (tout reste conservé)...') : 'Appuyez sur le micro pour dicter'}
-                </span>
+                {interimText && (
+                  <p className="text-xs font-semibold text-indigo-600 dark:text-cyan-400">{interimText}</p>
+                )}
 
-                {audioUrl && <audio controls src={audioUrl} className="w-full" />}
+                {voiceStatusMsg && (
+                  <div className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 text-left">
+                    {voiceStatusMsg}
+                  </div>
+                )}
+
+                {audioUrl && (
+                  <div className="w-full p-3 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 text-left">
+                    <audio controls src={audioUrl} className="w-full" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={handleManualTranscribeAudio}
+                        disabled={transcribingAudio}
+                        className="py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        {transcribingAudio ? 'Transcription...' : 'Transcrire Audio (IA)'}
+                      </button>
+                      <button
+                        onClick={() => saveVoiceOrAudioNote(false)}
+                        disabled={aiBusy}
+                        className="py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                      >
+                        Sauver Audio en Note
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <input
                   value={voiceTitle}
                   onChange={(e) => setVoiceTitle(e.target.value)}
-                  placeholder="Titre de la note (optionnel)"
+                  placeholder="Nommer la note ou l’audio..."
                   className="w-full px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm outline-none"
                 />
 
                 <textarea
                   value={voiceDraft}
                   onChange={(e) => setVoiceDraft(e.target.value)}
-                  rows={6}
-                  placeholder="Toutes vos phrases dictées s’accumulent ici sans disparaître..."
-                  className="w-full p-4 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm outline-none"
+                  rows={5}
+                  placeholder="Transcription texte (dictée directe ou audio transcrit par IA)..."
+                  className="w-full p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm outline-none"
                 />
 
                 <div className="w-full grid grid-cols-2 gap-2">
                   <button
-                    onClick={() => saveVoiceNote(false)}
-                    disabled={!voiceDraft.trim() || aiBusy}
+                    onClick={() => saveVoiceOrAudioNote(false)}
+                    disabled={(!voiceDraft.trim() && !audioBlob) || aiBusy}
                     className="py-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 flex items-center justify-center gap-1.5"
                   >
-                    <Save className="w-4 h-4" /> Enregistrer
+                    <Save className="w-4 h-4" /> Enregistrer Note
                   </button>
                   <button
-                    onClick={() => saveVoiceNote(true)}
-                    disabled={!voiceDraft.trim() || aiBusy}
+                    onClick={() => saveVoiceOrAudioNote(true)}
+                    disabled={(!voiceDraft.trim() && !audioBlob) || aiBusy}
                     className="py-3 rounded-2xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-40 flex items-center justify-center gap-1.5"
                   >
-                    <Sparkles className="w-4 h-4" /> {aiBusy ? 'Analyse...' : 'Sauver + IA'}
+                    <Sparkles className="w-4 h-4" /> {aiBusy ? 'Analyse...' : 'Sauver + Résumé IA'}
                   </button>
                 </div>
               </div>
@@ -754,7 +994,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
 
             {tab === 'call' && (
               <div className="space-y-3">
-                {/* Mode Selector: P2P (2-4) vs SFU Grande Salle (10+) */}
+                {/* Mode Selector */}
                 <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold">
                   <button
                     onClick={() => {
@@ -782,15 +1022,38 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     <Radio className={`w-3.5 h-3.5 ${inCall ? 'text-emerald-500 animate-pulse' : 'text-slate-400'}`} />
                     {callStatus}
                   </span>
-                  {(myPeerId || callMode === 'sfu') && (
-                    <button
-                      onClick={copyCallInviteLink}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold shrink-0"
-                    >
-                      {copiedLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      Lien
-                    </button>
+                  {callTranscribing && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 shrink-0">
+                      REC IA
+                    </span>
                   )}
+                </div>
+
+                {/* Multi-Platform Invite Share Bar (Copy, WhatsApp, Telegram, Gmail, Native) */}
+                <div className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="text-[11px] font-bold text-slate-500">Partager le lien d’invitation</div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    <button onClick={() => shareInvite('copy')} className="py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold flex flex-col items-center gap-1">
+                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      Copier
+                    </button>
+                    <button onClick={() => shareInvite('whatsapp')} className="py-2 rounded-xl bg-emerald-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </button>
+                    <button onClick={() => shareInvite('telegram')} className="py-2 rounded-xl bg-sky-500 text-white text-[10px] font-bold flex flex-col items-center gap-1">
+                      <Send className="w-3.5 h-3.5" />
+                      Telegram
+                    </button>
+                    <button onClick={() => shareInvite('gmail')} className="py-2 rounded-xl bg-rose-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
+                      <Mail className="w-3.5 h-3.5" />
+                      Gmail
+                    </button>
+                    <button onClick={() => shareInvite('native')} className="py-2 rounded-xl bg-indigo-600 text-white text-[10px] font-bold flex flex-col items-center gap-1">
+                      <Share2 className="w-3.5 h-3.5" />
+                      Autre
+                    </button>
+                  </div>
                 </div>
 
                 {/* Video Stage */}
@@ -809,7 +1072,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                         rel="noreferrer"
                         className="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold inline-flex items-center gap-1"
                       >
-                        Plein écran <ExternalLink className="w-3.5 h-3.5" />
+                        Ouvrir <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     </div>
                     {sfuActive ? (
@@ -817,26 +1080,26 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                         title="REava Grande Salle Vidéo"
                         src={`https://meet.ffmuc.net/${encodeURIComponent(sfuRoomName)}#config.prejoinPageEnabled=false`}
                         allow="camera; microphone; fullscreen; display-capture; autoplay"
-                        className="w-full h-72 rounded-2xl border border-slate-300 dark:border-slate-700 bg-black"
+                        className="w-full h-64 rounded-2xl border border-slate-300 dark:border-slate-700 bg-black"
                       />
                     ) : (
-                      <div className="h-52 rounded-2xl bg-slate-900 text-white flex flex-col items-center justify-center p-4 text-center">
-                        <Users className="w-9 h-9 text-cyan-400 mb-2" />
-                        <p className="text-sm font-bold">Salle vidéo WebRTC SFU (10+ participants)</p>
-                        <p className="text-xs text-slate-400 mt-1">Appuyez sur Démarrer pour rejoindre la salle {sfuRoomName}</p>
+                      <div className="h-44 rounded-2xl bg-slate-900 text-white flex flex-col items-center justify-center p-4 text-center">
+                        <Users className="w-8 h-8 text-cyan-400 mb-2" />
+                        <p className="text-sm font-bold">Grande salle WebRTC (10+ participants)</p>
+                        <p className="text-xs text-slate-400 mt-1">Transcription auto et signal sonore au démarrage</p>
                       </div>
                     )}
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <div className={`grid gap-2 ${remoteParticipants.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                      <div className="relative h-52 rounded-2xl overflow-hidden bg-slate-900 border border-slate-700 flex items-center justify-center">
+                      <div className="relative h-48 rounded-2xl overflow-hidden bg-slate-900 border border-slate-700 flex items-center justify-center">
                         <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
                         {!inCall && (
                           <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-4 text-center">
-                            <Video className="w-9 h-9 text-cyan-400 mb-2" />
-                            <p className="text-sm font-bold text-white">Appel vidéo direct (PeerJS)</p>
-                            <p className="text-xs mt-1">Démarrez puis partagez le lien</p>
+                            <Video className="w-8 h-8 text-cyan-400 mb-2" />
+                            <p className="text-sm font-bold text-white">Appel vidéo direct</p>
+                            <p className="text-xs mt-1">Transcription automatique dès le démarrage</p>
                           </div>
                         )}
                         <span className="absolute bottom-1.5 left-2 text-[10px] px-2 py-0.5 rounded bg-black/60 text-white">Vous</span>
@@ -866,11 +1129,11 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                 <div className="flex items-center gap-2">
                   {!inCall ? (
                     <button onClick={() => startMobileCall()} className="flex-1 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
-                      <PhoneCall className="w-4 h-4" /> Démarrer
+                      <PhoneCall className="w-4 h-4" /> Démarrer l’appel
                     </button>
                   ) : (
-                    <button onClick={stopMobileCall} className="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
-                      <PhoneOff className="w-4 h-4" /> Terminer
+                    <button onClick={finalizeCallNote} disabled={aiBusy} className="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
+                      <PhoneOff className="w-4 h-4" /> Terminer et Sauver
                     </button>
                   )}
                   {callMode === 'p2p' && (
@@ -904,33 +1167,28 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   )}
                 </div>
 
-                {/* Live AI Transcription & Save Drawer */}
+                {/* Live RAW Transcript (auto-saved) + Live AI Summary BELOW */}
                 <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Transcription et notes de réunion</span>
-                    <button
-                      onClick={toggleCallSpeech}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
-                        callTranscribing ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-200 dark:bg-slate-800'
-                      }`}
-                    >
-                      <Mic className="w-3 h-3" /> {callTranscribing ? 'Stop' : 'Transcrire'}
-                    </button>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-600 dark:text-slate-300">Transcription brute (auto-sauvegardée)</span>
                   </div>
                   <textarea
                     value={callTranscript}
-                    onChange={(e) => setCallTranscript(e.target.value)}
+                    onChange={(e) => {
+                      setCallTranscript(e.target.value);
+                      if (liveCallNoteIdRef.current) void syncLiveCallNote(e.target.value);
+                    }}
                     rows={4}
-                    placeholder="Transcription live ou notes manuelles de la discussion..."
+                    placeholder="Dès que l’appel démarre, la discussion s’enregistre ici automatiquement..."
                     className="w-full p-3 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none"
                   />
-                  <button
-                    onClick={saveCallNotes}
-                    disabled={aiBusy}
-                    className="w-full py-3 rounded-2xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles className="w-4 h-4" /> {aiBusy ? 'Synthèse en cours...' : 'Enregistrer et Résumer avec IA'}
-                  </button>
+
+                  {callLiveSummary && (
+                    <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-xs">
+                      <div className="font-bold text-indigo-700 dark:text-indigo-300 mb-1">Résumé IA en direct</div>
+                      <p className="text-slate-800 dark:text-indigo-100">{callLiveSummary}</p>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -942,20 +1200,17 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                     <div className="font-bold text-sm">Apparence</div>
                     <div className="text-xs text-slate-500">{dark ? 'Mode sombre actif' : 'Mode clair actif'}</div>
                   </div>
-                  <button
-                    onClick={toggleTheme}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold"
-                  >
+                  <button onClick={toggleTheme} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">
                     Passer en {dark ? 'Clair' : 'Sombre'}
                   </button>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-sm">
-                    <Smartphone className="w-4 h-4 text-indigo-500" /> Application Android (APK) et HTTPS
+                    <Smartphone className="w-4 h-4 text-indigo-500" /> Transcription Audio IA (Gemini / Whisper)
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Pour que la caméra, le microphone et la dictée vocale fonctionnent sur téléphone, ouvrez REava via son URL HTTPS ou installez le fichier REava-Notes.apk compilé depuis GitHub Actions.
+                    Pour transcrire automatiquement tous vos audios enregistrés et vos appels vidéo sur n’importe quel téléphone Android (y compris dans l’APK), ajoutez votre clé gratuite Google Gemini (aistudio.google.com) ou OpenAI ci-dessous.
                   </p>
                 </div>
 
@@ -963,7 +1218,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
                   onClick={() => setAiOpen(true)}
                   className="w-full py-3.5 rounded-2xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center gap-2"
                 >
-                  <Settings className="w-4 h-4" /> Paramètres API (Gemini / OpenAI / Claude)
+                  <Settings className="w-4 h-4" /> Configurer API (Gemini / OpenAI / Claude)
                 </button>
               </div>
             )}
@@ -981,7 +1236,7 @@ export function NotesMobileApp({ embedded = false }: { embedded?: boolean }) {
         <nav className="absolute bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 pt-2 pb-safe flex items-center justify-around">
           {[
             { id: 'notes', label: 'Notes', icon: <BookOpen className="w-5 h-5" /> },
-            { id: 'voice', label: 'Dicter', icon: <Mic className="w-5 h-5" /> },
+            { id: 'voice', label: 'Audio', icon: <Mic className="w-5 h-5" /> },
             { id: 'call', label: 'Visio', icon: <Video className="w-5 h-5" /> },
             { id: 'settings', label: 'Réglages', icon: <Settings className="w-5 h-5" /> },
           ].map((item) => (
