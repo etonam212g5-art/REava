@@ -44,10 +44,13 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Inject Android Alarm & Audio Permissions
+      - name: Inject Android Alarm Permissions, Pure White Status Bar & Native RingtoneManager Bridge
         working-directory: apps/reava-alarm/android
         run: |
           python3 - <<'PY'
+          import os, glob
+
+          # 1. Permissions in AndroidManifest.xml
           p = "app/src/main/AndroidManifest.xml"
           with open(p, "r", encoding="utf-8") as f:
               txt = f.read()
@@ -61,6 +64,216 @@ jobs:
           txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
           with open(p, "w", encoding="utf-8") as f:
               f.write(txt)
+
+          # 2. Pure white status bar & dark icons in styles.xml
+          styles_path = "app/src/main/res/values/styles.xml"
+          if os.path.exists(styles_path):
+              with open(styles_path, "r", encoding="utf-8") as f:
+                  st = f.read()
+              if "android:statusBarColor" not in st:
+                  st = st.replace(
+                      "</style>",
+                      '        <item name="android:statusBarColor">#FFFFFF</item>\n'
+                      '        <item name="android:windowLightStatusBar">true</item>\n'
+                      '        <item name="android:navigationBarColor">#FFFFFF</item>\n'
+                      '    </style>',
+                      1,
+                  )
+                  with open(styles_path, "w", encoding="utf-8") as f:
+                      f.write(st)
+
+          # 3. MainActivity.java: pure white system bars + native RingtoneManager alarm audio bridge
+          mains = glob.glob("app/src/main/java/**/MainActivity.java", recursive=True)
+          assert mains, "MainActivity.java not found"
+          main_path = mains[0]
+          with open(main_path, "r", encoding="utf-8") as f:
+              pkg_line = next(line for line in f if line.startswith("package "))
+
+          java_body = '''
+          import android.database.Cursor;
+          import android.graphics.Color;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.util.HashMap;
+          import java.util.Map;
+
+          public class MainActivity extends BridgeActivity {{
+              private MediaPlayer activePlayer = null;
+              private final Map<String, Uri> alarmUriMap = new HashMap<>();
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  applyPureWhiteSystemBars();
+                  loadDeviceAlarms();
+                  if (this.bridge != null && this.bridge.getWebView() != null) {{
+                      this.bridge.getWebView().addJavascriptInterface(new ReavaAlarmAudioBridge(), "ReavaAlarmAudio");
+                  }}
+              }}
+
+              @Override
+              public void onResume() {{
+                  super.onResume();
+                  applyPureWhiteSystemBars();
+              }}
+
+              @Override
+              public void onDestroy() {{
+                  stopActivePlayer();
+                  super.onDestroy();
+              }}
+
+              private void applyPureWhiteSystemBars() {{
+                  Window window = getWindow();
+                  window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                  window.setStatusBarColor(Color.WHITE);
+                  window.setNavigationBarColor(Color.WHITE);
+                  WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
+                  if (ctrl != null) {{
+                      ctrl.setAppearanceLightStatusBars(true);
+                      ctrl.setAppearanceLightNavigationBars(true);
+                  }}
+              }}
+
+              private synchronized void loadDeviceAlarms() {{
+                  alarmUriMap.clear();
+                  try {{
+                      RingtoneManager rm = new RingtoneManager(this);
+                      rm.setType(RingtoneManager.TYPE_ALARM);
+                      Cursor cursor = rm.getCursor();
+                      if (cursor != null) {{
+                          while (cursor.moveToNext()) {{
+                              String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                              Uri uri = rm.getRingtoneUri(cursor.getPosition());
+                              if (title != null && uri != null) {{
+                                  alarmUriMap.put(title.trim().toLowerCase(), uri);
+                              }}
+                          }}
+                      }}
+                  }} catch (Exception ignored) {{}}
+              }}
+
+              private synchronized void stopActivePlayer() {{
+                  if (activePlayer != null) {{
+                      try {{
+                          if (activePlayer.isPlaying()) activePlayer.stop();
+                      }} catch (Exception ignored) {{}}
+                      try {{
+                          activePlayer.release();
+                      }} catch (Exception ignored) {{}}
+                      activePlayer = null;
+                  }}
+              }}
+
+              private synchronized boolean playNativeAlarm(String titleOrDefault, final int maxPlays) {{
+                  stopActivePlayer();
+                  if (alarmUriMap.isEmpty()) loadDeviceAlarms();
+                  Uri targetUri = null;
+                  String key = titleOrDefault == null ? "" : titleOrDefault.trim().toLowerCase();
+                  if (key.isEmpty() || key.equals("default") || key.startsWith("par défaut") || key.startsWith("par defaut")) {{
+                      targetUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                  }} else {{
+                      targetUri = alarmUriMap.get(key);
+                      if (targetUri == null) {{
+                          for (Map.Entry<String, Uri> e : alarmUriMap.entrySet()) {{
+                              if (e.getKey().contains(key) || key.contains(e.getKey())) {{
+                                  targetUri = e.getValue();
+                                  break;
+                              }}
+                          }}
+                      }}
+                  }}
+                  if (targetUri == null) return false;
+                  try {{
+                      final MediaPlayer mp = new MediaPlayer();
+                      mp.setAudioAttributes(
+                          new AudioAttributes.Builder()
+                              .setUsage(maxPlays > 0 ? AudioAttributes.USAGE_MEDIA : AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build()
+                      );
+                      mp.setDataSource(this, targetUri);
+                      if (maxPlays <= 0) {{
+                          mp.setLooping(true);
+                      }} else {{
+                          final int[] remaining = new int[]{{ maxPlays - 1 }};
+                          mp.setOnCompletionListener(player -> {{
+                              synchronized (MainActivity.this) {{
+                                  if (activePlayer != player) return;
+                                  if (remaining[0] > 0) {{
+                                      remaining[0] -= 1;
+                                      try {{
+                                          player.seekTo(0);
+                                          player.start();
+                                      }} catch (Exception ignored) {{
+                                          stopActivePlayer();
+                                      }}
+                                  }} else {{
+                                      stopActivePlayer();
+                                  }}
+                              }}
+                          }});
+                      }}
+                      mp.prepare();
+                      mp.start();
+                      activePlayer = mp;
+                      return true;
+                  }} catch (Exception e) {{
+                      stopActivePlayer();
+                      return false;
+                  }}
+              }}
+
+              public class ReavaAlarmAudioBridge {{
+                  @JavascriptInterface
+                  public String listAlarms() {{
+                      if (alarmUriMap.isEmpty()) loadDeviceAlarms();
+                      JSONArray arr = new JSONArray();
+                      try {{
+                          RingtoneManager rm = new RingtoneManager(MainActivity.this);
+                          rm.setType(RingtoneManager.TYPE_ALARM);
+                          Cursor cursor = rm.getCursor();
+                          if (cursor != null) {{
+                              while (cursor.moveToNext()) {{
+                                  String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                  if (title != null && !title.trim().isEmpty()) {{
+                                      JSONObject o = new JSONObject();
+                                      o.put("title", title.trim());
+                                      arr.put(o);
+                                  }}
+                              }}
+                          }}
+                      }} catch (Exception ignored) {{}}
+                      return arr.toString();
+                  }}
+
+                  @JavascriptInterface
+                  public boolean play(String titleOrDefault, int maxPlays) {{
+                      return playNativeAlarm(titleOrDefault, maxPlays);
+                  }}
+
+                  @JavascriptInterface
+                  public void stop() {{
+                      stopActivePlayer();
+                  }}
+              }}
+          }}
+          '''
+          import textwrap
+          with open(main_path, "w", encoding="utf-8") as f:
+              f.write(pkg_line.strip() + "\n\n" + textwrap.dedent(java_body).replace("{{", "{").replace("}}", "}").lstrip())
+          print("Injected white status bar + ReavaAlarmAudio native RingtoneManager bridge into", main_path)
           PY
 
       - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)
