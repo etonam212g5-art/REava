@@ -34,8 +34,10 @@ jobs:
       - name: Install workspace dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Build REava Alarme web bundle
-        run: npm run build:alarm
+      - name: Build REava Alarme web bundle (slim APK using native Android RingtoneManager)
+        run: |
+          npm run build:alarm
+          rm -rf apps/reava-alarm/dist/tones/*.ogg apps/reava-alarm/dist/*.apk
 
       - name: Initialize Capacitor Android project
         working-directory: apps/reava-alarm
