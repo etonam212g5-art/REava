@@ -917,12 +917,12 @@ export function AlarmApp() {
             const match = grpDraftAlarms.find((d) => d.id === a.id);
             if (!match) return a;
             const nextGroups = a.groupIds.includes(id) ? a.groupIds : [...a.groupIds, id];
-            return { ...match, groupIds: nextGroups, enabled };
+            return { ...match, groupIds: nextGroups, enabled: match.enabled };
           });
         const existingIds = new Set(kept.map((a) => a.id));
         const newlyAdded = grpDraftAlarms
           .filter((d) => !existingIds.has(d.id))
-          .map((d) => ({ ...d, groupIds: [id], enabled }));
+          .map((d) => ({ ...d, groupIds: [id], enabled: d.enabled }));
         return [...kept, ...newlyAdded].sort((a, b) => a.time.localeCompare(b.time));
       });
     } else {
@@ -1338,21 +1338,37 @@ export function AlarmApp() {
                   </div>
                   <div className="divide-y divide-neutral-100">
                     {grpDraftAlarms.map((a) => (
-                      <button
-                        type="button"
+                      <div
                         key={a.id}
                         onClick={() => openEditAlarm(a, true)}
-                        className="w-full py-3.5 flex items-center justify-between gap-3 text-left active:bg-neutral-50 transition"
+                        className="w-full py-3.5 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
                       >
                         <div className="min-w-0">
-                          <div className="text-[28px] font-light leading-none tracking-tight reava-tabular text-[#1a1a1a]">
+                          <div className={`text-[28px] font-light leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
                             {a.time}
                           </div>
                           <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
                             {formatSuccinctSubtitle(a.days, a.label)}
                           </div>
                         </div>
-                      </button>
+
+                        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGrpDraftAlarms((prev) =>
+                                prev.map((it) => (it.id === a.id ? { ...it, enabled: !it.enabled } : it))
+                              )
+                            }
+                            aria-label="Activer ou désactiver"
+                            className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
+                              a.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
+                            }`}
+                          >
+                            <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>
