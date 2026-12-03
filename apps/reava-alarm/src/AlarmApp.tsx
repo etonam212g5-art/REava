@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText, Pencil
+  AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText
 } from 'lucide-react';
 import { ReavaLogo, dbGet, dbSet } from '@reava/core';
 
@@ -525,7 +525,7 @@ export function AlarmApp() {
   const [grpMode, setGrpMode] = useState<'select' | 'interval'>('select');
   const [grpName, setGrpName] = useState('');
   const [grpTone, setGrpTone] = useState<string>('default');
-  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
+  const [grpDraftAlarms, setGrpDraftAlarms] = useState<AlarmItem[]>([]);
   const [grpStart, setGrpStart] = useState('06:30');
   const [grpInterval, setGrpInterval] = useState(15);
   const [grpCount, setGrpCount] = useState(4);
@@ -751,6 +751,46 @@ export function AlarmApp() {
 
   const saveAlarm = () => {
     const formTime = `${String(formHour).padStart(2, '0')}:${String(formMin).padStart(2, '0')}`;
+    if (alarmOpenedFromGroup) {
+      if (editingAlarmId) {
+        setGrpDraftAlarms((prev) =>
+          prev
+            .map((a) =>
+              a.id === editingAlarmId
+                ? {
+                    ...a,
+                    time: formTime,
+                    label: formLabel.trim(),
+                    days: formDays,
+                    tone: formTone,
+                    snoozeMin: formSnooze,
+                    vibrate: formVibrate,
+                    deleteAfterRing: formDeleteAfter,
+                  }
+                : a
+            )
+            .sort((a, b) => a.time.localeCompare(b.time))
+        );
+      } else {
+        const newDraft: AlarmItem = {
+          id: `ga-${Date.now()}`,
+          time: formTime,
+          label: formLabel.trim(),
+          days: formDays,
+          enabled: true,
+          tone: formTone,
+          snoozeMin: formSnooze,
+          vibrate: formVibrate,
+          deleteAfterRing: formDeleteAfter,
+          groupIds: editingGroupId ? [editingGroupId] : [],
+        };
+        setGrpDraftAlarms((prev) => [...prev, newDraft].sort((a, b) => a.time.localeCompare(b.time)));
+      }
+      setAlarmModalOpen(false);
+      setAlarmOpenedFromGroup(false);
+      return;
+    }
+
     if (editingAlarmId) {
       setAlarms((prev) =>
         prev
@@ -789,21 +829,26 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      if (alarmOpenedFromGroup) {
-        setSelectedAlarmIds((prev) => [...prev, newId]);
-      }
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
   };
 
   // Group CRUD
+  const makeFreshGroupExamples = (tone: string): AlarmItem[] => {
+    const ts = Date.now();
+    return [
+      { id: `ex-${ts}-1`, time: '07:00', label: '', days: [0, 1, 2, 3, 4], enabled: true, tone, snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: [] },
+      { id: `ex-${ts}-2`, time: '07:30', label: '', days: [0, 1, 2, 3, 4], enabled: true, tone, snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: [] },
+    ];
+  };
+
   const openNewGroup = () => {
     setEditingGroupId(null);
     setGrpMode('select');
     setGrpName('');
     setGrpTone('default');
-    setSelectedAlarmIds([]);
+    setGrpDraftAlarms(makeFreshGroupExamples('default'));
     setGrpStart('06:30');
     setGrpInterval(15);
     setGrpCount(4);
@@ -818,7 +863,12 @@ export function AlarmApp() {
     setGrpMode('select');
     setGrpName(g.name);
     setGrpTone(g.tone || 'default');
-    setSelectedAlarmIds(alarms.filter((a) => a.groupIds.includes(g.id)).map((a) => a.id));
+    const existingGrpAlarms = alarms.filter((a) => a.groupIds.includes(g.id));
+    setGrpDraftAlarms(
+      existingGrpAlarms.length > 0
+        ? existingGrpAlarms.map((a) => ({ ...a }))
+        : makeFreshGroupExamples(g.tone || 'default')
+    );
     setGrpStart('06:30');
     setGrpInterval(15);
     setGrpCount(4);
@@ -858,16 +908,23 @@ export function AlarmApp() {
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
 
     if (grpMode === 'select') {
-      setAlarms((prev) =>
-        prev.map((a) => {
-          const shouldInclude = selectedAlarmIds.includes(a.id);
-          const hasIt = a.groupIds.includes(id);
-          let nextGroups = a.groupIds;
-          if (shouldInclude && !hasIt) nextGroups = [...a.groupIds, id];
-          if (!shouldInclude && hasIt) nextGroups = a.groupIds.filter((gid) => gid !== id);
-          return { ...a, groupIds: nextGroups, tone: shouldInclude ? grpTone : a.tone, enabled: shouldInclude ? enabled : a.enabled };
-        })
-      );
+      const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
+      setAlarms((prev) => {
+        // Keep alarms not exclusively belonging to this group, detach removed ones
+        const kept = prev
+          .filter((a) => !(a.groupIds.includes(id) && !draftIds.has(a.id)))
+          .map((a) => {
+            const match = grpDraftAlarms.find((d) => d.id === a.id);
+            if (!match) return a;
+            const nextGroups = a.groupIds.includes(id) ? a.groupIds : [...a.groupIds, id];
+            return { ...match, groupIds: nextGroups, enabled };
+          });
+        const existingIds = new Set(kept.map((a) => a.id));
+        const newlyAdded = grpDraftAlarms
+          .filter((d) => !existingIds.has(d.id))
+          .map((d) => ({ ...d, groupIds: [id], enabled }));
+        return [...kept, ...newlyAdded].sort((a, b) => a.time.localeCompare(b.time));
+      });
     } else {
       const generated: AlarmItem[] = Array.from({ length: grpCount }, (_, idx) => ({
         id: `${id}-a${idx}-${Date.now()}`,
@@ -1237,8 +1294,8 @@ export function AlarmApp() {
               </button>
             </header>
 
-            {/* 1.5–2 cm breathing space at top (pt-14) */}
-            <div className="flex-1 overflow-y-auto px-5 pt-14 pb-8 space-y-5">
+            {/* 1.5–2 cm breathing space at top (pt-14) + generous bottom padding so Jours never clip */}
+            <div className="flex-1 overflow-y-auto px-5 pt-14 pb-20 space-y-5">
               <input
                 value={grpName}
                 onChange={(e) => setGrpName(e.target.value)}
@@ -1270,7 +1327,7 @@ export function AlarmApp() {
               {grpMode === 'select' ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#9e9e9e]">Alarmes disponibles</span>
+                    <span className="text-xs text-[#9e9e9e]">Horaires du groupe</span>
                     <button
                       type="button"
                       onClick={() => openNewAlarm(true)}
@@ -1280,37 +1337,23 @@ export function AlarmApp() {
                     </button>
                   </div>
                   <div className="divide-y divide-neutral-100">
-                    {alarms.map((a) => {
-                      const checked = selectedAlarmIds.includes(a.id);
-                      return (
-                        <div key={a.id} className="py-3 flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedAlarmIds((prev) => (checked ? prev.filter((x) => x !== a.id) : [...prev, a.id]))}
-                            className="flex-1 flex items-center gap-2 text-left min-w-0"
-                          >
-                            <span className="text-[22px] font-light reava-tabular">{a.time}</span>
-                            {a.label && <span className="text-xs text-neutral-400 truncate">{a.label}</span>}
-                          </button>
-                          <div className="flex items-center gap-3 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openEditAlarm(a, true)}
-                              aria-label="Modifier cette alarme"
-                              className="p-1.5 rounded-lg text-[#9e9e9e] hover:text-[#1a1a1a] hover:bg-neutral-100"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAlarmIds((prev) => (checked ? prev.filter((x) => x !== a.id) : [...prev, a.id]))}
-                              aria-label="Sélectionner"
-                              className={`w-[21px] h-[21px] rounded-full flex items-center justify-center ${checked ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'}`}
-                            />
+                    {grpDraftAlarms.map((a) => (
+                      <button
+                        type="button"
+                        key={a.id}
+                        onClick={() => openEditAlarm(a, true)}
+                        className="w-full py-3.5 flex items-center justify-between gap-3 text-left active:bg-neutral-50 transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[28px] font-light leading-none tracking-tight reava-tabular text-[#1a1a1a]">
+                            {a.time}
+                          </div>
+                          <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
+                            {formatSuccinctSubtitle(a.days, a.label)}
                           </div>
                         </div>
-                      );
-                    })}
+                      </button>
+                    ))}
                   </div>
                 </div>
               ) : (
@@ -1437,9 +1480,9 @@ export function AlarmApp() {
           </div>
         )}
 
-        {/* FULL-SCREEN 1: Native Edit Alarm (z-35 so it can open from Alarm list OR from Group Sélectionner!) */}
+        {/* FULL-SCREEN 1: Native Edit Alarm (z-[45] so it ALWAYS opens cleanly above Group editor!) */}
         {alarmModalOpen && (
-          <div className="absolute inset-0 z-35 bg-white text-[#1a1a1a] flex flex-col">
+          <div className="absolute inset-0 z-[45] bg-white text-[#1a1a1a] flex flex-col">
             <header className="px-4 py-3.5 flex items-center justify-between shrink-0 bg-white">
               <div className="flex items-center gap-4">
                 <button
@@ -1559,8 +1602,11 @@ export function AlarmApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setAlarms((prev) => prev.filter((a) => a.id !== editingAlarmId));
-                  setSelectedAlarmIds((prev) => prev.filter((id) => id !== editingAlarmId));
+                  if (alarmOpenedFromGroup) {
+                    setGrpDraftAlarms((prev) => prev.filter((a) => a.id !== editingAlarmId));
+                  } else {
+                    setAlarms((prev) => prev.filter((a) => a.id !== editingAlarmId));
+                  }
                   setAlarmModalOpen(false);
                   setAlarmOpenedFromGroup(false);
                 }}
@@ -1847,9 +1893,9 @@ export function AlarmApp() {
           </div>
         )}
 
-        {/* FULL-SCREEN 4: Native Alarm Sound Picker (z-40) */}
+        {/* FULL-SCREEN 4: Native Alarm Sound Picker (z-[55] above Alarm, Group, Event editors!) */}
         {soundPickerTarget && (
-          <div className="absolute inset-0 z-40 bg-white text-[#1a1a1a] flex flex-col">
+          <div className="absolute inset-0 z-[55] bg-white text-[#1a1a1a] flex flex-col">
             <header className="px-4 py-3.5 flex items-center gap-4 shrink-0 bg-white">
               <button
                 type="button"
@@ -1918,7 +1964,7 @@ export function AlarmApp() {
 
         {/* Calm Fullscreen Ringing Overlay */}
         {ringing && (
-          <div className="fixed inset-0 z-50 bg-white text-[#1a1a1a] flex flex-col items-center justify-between p-8 py-16">
+          <div className="fixed inset-0 z-[60] bg-white text-[#1a1a1a] flex flex-col items-center justify-between p-8 py-16">
             <div className="text-center space-y-2 max-w-xs">
               <div className="w-16 h-16 mx-auto rounded-full bg-[#1db954]/15 flex items-center justify-center animate-pulse">
                 <Volume2 className="w-8 h-8 text-[#1db954]" />
