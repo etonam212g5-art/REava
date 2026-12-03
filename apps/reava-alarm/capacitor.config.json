@@ -1,0 +1,9 @@
+{
+  "appId": "com.reava.alarm",
+  "appName": "REava Alarme",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  }
+}

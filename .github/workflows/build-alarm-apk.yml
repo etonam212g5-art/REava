@@ -1,0 +1,96 @@
+name: Build REava Alarme Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/reava-alarm/**'
+      - 'packages/reava-core/**'
+      - '.github/workflows/build-alarm-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-alarm-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout REava repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install workspace dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build REava Alarme web bundle
+        run: npm run build:alarm
+
+      - name: Initialize Capacitor Android project
+        working-directory: apps/reava-alarm
+        run: |
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+
+      - name: Inject Android Alarm & Audio Permissions
+        working-directory: apps/reava-alarm/android
+        run: |
+          python3 - <<'PY'
+          p = "app/src/main/AndroidManifest.xml"
+          with open(p, "r", encoding="utf-8") as f:
+              txt = f.read()
+          perms = [
+              '<uses-permission android:name="android.permission.VIBRATE" />',
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+          ]
+          inject = "\n    ".join(x for x in perms if x not in txt)
+          txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
+          with open(p, "w", encoding="utf-8") as f:
+              f.write(txt)
+          PY
+
+      - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)
+        working-directory: apps/reava-alarm/android
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle || true
+          chmod +x gradlew
+          MIN_BYTES=2621440
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          for attempt in 1 2; do
+            if [ "$attempt" -eq 2 ]; then
+              ./gradlew clean assembleDebug --no-daemon
+            else
+              ./gradlew assembleDebug --no-daemon
+            fi
+            if [ -f "$APK_PATH" ]; then
+              SIZE=$(stat -c%s "$APK_PATH")
+              echo "Generated Alarm APK size: $SIZE bytes"
+              if [ "$SIZE" -ge "$MIN_BYTES" ] && unzip -t "$APK_PATH" > /dev/null 2>&1; then
+                cp "$APK_PATH" ../../../REava-Alarme.apk
+                exit 0
+              fi
+            fi
+          done
+          exit 1
+
+      - name: Upload REava-Alarme.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: REava-Alarme-APK
+          path: REava-Alarme.apk
+          retention-days: 90
