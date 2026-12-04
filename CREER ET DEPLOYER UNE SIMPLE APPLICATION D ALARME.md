@@ -1,0 +1,151 @@
+# CREER ET DEPLOYER UNE SIMPLE APPLICATION D ALARME
+
+**Projet** : REava Alarme (Android APK + Web PWA)  
+**Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
+**Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
+**Dernière version documentée** : `v1.7`
+
+---
+
+## 1. Vision et philosophie produit
+
+L'objectif de départ était de créer une application d'alarme Android simple, calme, fiable et immédiatement utile, sans publicité, sans compte obligatoire et sans surcharge visuelle.
+
+**Principes directeurs conservés du début à la fin :**
+- **Palette calme et lisible** : fond blanc pur (`#FFFFFF`), surfaces gris doux (`#F7F7F7`), vert calme unique (`#1DB954`) réservé aux éléments actifs.
+- **3 onglets clairs, rien de superflu** : `Alarme` (alarmes classiques), `Groupes` (routines d'alarmes groupées ou par intervalle), `Événements` (dates importantes ponctuelles, mensuelles ou annuelles avec notes).
+- **Légèreté maximale** : APK compact (~3,7 Mo) grâce à l'utilisation des vraies sonneries système du téléphone au lieu d'embarquer des dizaines de Mo d'audio.
+- **Déploiement gratuit et reproductible** : compilation Android automatisée dans le cloud via GitHub Actions, distribution directe par GitHub Releases et page de partage sur GitHub Pages.
+
+---
+
+## 2. Architecture technique retenue
+
+| Couche | Choix technique | Pourquoi ce choix |
+| :--- | :--- | :--- |
+| Interface utilisateur | React + TypeScript + Tailwind CSS (Vite) | Développement rapide, design cohérent sur mobile et navigateur, bundle léger (~290 Ko). |
+| Empaquetage Android | Capacitor 6 (`@capacitor/android`) | Permet d'empaqueter l'interface web dans un vrai APK Android tout en ajoutant du code natif Java là où Android l'exige. |
+| Code natif Android | `MainActivity.java`, `ReavaAlarmReceiver.java`, `AlarmRingActivity.java` | Indispensable pour l'audio système (`RingtoneManager`), le volume matériel (`STREAM_ALARM`), les alarmes écran éteint (`AlarmManager.setAlarmClock`), les notifications d'alarme, l'écran plein écran verrouillé et le bouton Retour. |
+| Compilation CI/CD | GitHub Actions (`build-alarm-apk.yml`) | Compile l'APK Android proprement sur Ubuntu (Java 21 + Node 22 + Gradle) sans avoir besoin d'installer Android Studio sur le PC local. |
+| Hébergement & Diffusion | GitHub Releases + GitHub Pages (`deploy-pages.yml`) | 100 % gratuit, lien court et stable (`/REava/alarme/`), téléchargement APK direct en 1 clic. |
+| Télémétrie & Supervision | PostHog EU Cloud + Supabase PostgreSQL + Hub local PC | Mesure anonyme des lancements, créations d'alarmes et versions actives, sans ralentir l'application et à coût zéro. |
+
+---
+
+## 3. Journal complet des étapes, changements et améliorations (`v1.0` à `v1.7`)
+
+### Étape 1 : Prototype et structure 3 onglets (`v1.0` à `v1.2`)
+- **Ce qui a été fait** :
+  - Création du monorepo `REava` (`apps/reava-alarm` + `packages/reava-core`).
+  - Mise en place des 3 onglets : `Alarme`, `Groupes` (mode sélection ou génération par intervalle avec calcul bidirectionnel nombre de fois / heure de fin) et `Événements` (dates uniques, mensuelles, annuelles + notes).
+  - Sélecteur d'heure vertical à molette (`TimeWheelColumn`) avec léger clic sonore au défilement.
+  - Stockage local persistant (`localStorage` + IndexedDB pour les sons personnalisés importés par l'utilisateur).
+- **Pourquoi** : Valider rapidement les vrais usages quotidiens (se réveiller avec plusieurs rappels, activer toute une routine d'un seul geste, ne plus oublier un loyer ou une date annuelle).
+- **Amélioration obtenue** : Une base fonctionnelle complète et rapide à tester sur téléphone.
+
+---
+
+### Étape 2 : Sonneries réelles du téléphone et allègement de l'APK (`v1.2.5` à `v1.3`)
+- **Problème constaté** : Les sons synthétisés par Web Audio sonnaient artificiels, et embarquer tous les fichiers `.ogg` alourdissait inutilement l'APK.
+- **Changements effectués** :
+  - Création du pont natif `ReavaAlarmAudio` (`MainActivity.java`) relié à `RingtoneManager.TYPE_ALARM` d'Android pour lister et jouer les vraies sonneries déjà présentes sur le téléphone.
+  - Conservation de 16 sonneries `.ogg` uniquement pour l'aperçu web, automatiquement retirées du dossier `dist/tones/` lors du build APK dans `build-alarm-apk.yml`.
+  - Aperçu limité à 2 lectures (`maxPlays = 2`) lors du choix d'une sonnerie, et boucle infinie lors d'une vraie alarme.
+- **Amélioration obtenue** : Sonneries 100 % natives et authentiques, et taille d'APK réduite à **3,69 Mo**.
+
+---
+
+### Étape 3 : Barre de statut blanche, z-index des fenêtres et finition native (`v1.3` à `v1.3.2`)
+- **Problèmes constatés** :
+  - Bande grise disgracieuse tout en haut de l'écran (barre de statut Android).
+  - Bug de classe Tailwind `z-35` (inexistante dans Tailwind v3) qui empêchait l'éditeur d'alarme de passer proprement au-dessus de l'éditeur de groupe.
+- **Changements effectués** :
+  - Configuration de `WindowCompat` + `setAppearanceLightStatusBars(true)` dans `MainActivity.java` et `styles.xml` (`#FFFFFF` + icônes sombres).
+  - Correction explicite des couches (`z-[45]`, `z-[55]`, `z-[60]`).
+- **Amélioration obtenue** : Rendu bord à bord blanc pur digne d'une application système, et ouverture sans bug des éditeurs imbriqués.
+
+---
+
+### Étape 4 : Correction du volume matériel sur Android (`v1.4.1`)
+- **Problème constaté** : Les boutons Volume +/- du téléphone réglaient le volume Média au lieu du volume Alarme, et la sonnerie pouvait paraître trop faible.
+- **Changements effectués** :
+  - Ajout de `setVolumeControlStream(AudioManager.STREAM_ALARM)` dans `onCreate` et `onResume`.
+  - Configuration de `AudioAttributes.USAGE_ALARM` et `mp.setVolume(1.0f, 1.0f)` sur le `MediaPlayer`.
+- **Amélioration obtenue** : Les touches physiques du téléphone contrôlent directement le volume d'alarme, avec un niveau sonore fiable.
+
+---
+
+### Étape 5 : Fiabilité absolue des alarmes écran éteint (`v1.5`)
+- **Problèmes constatés** :
+  - La vérification JavaScript vérifiait `getSeconds() === 0`, ce qui pouvait rater la minute exacte si le navigateur ou le téléphone était occupé.
+  - Lorsque l'écran était verrouillé ou l'application fermée, le minuteur web ne suffisait pas.
+- **Changements effectués** :
+  - Suppression de la condition `getSeconds() === 0` au profit d'une vérification toutes les `500 ms` avec clé de déduplication `YYYY-MM-DD-HH:MM`.
+  - Ajout du moteur natif Android `AlarmManager.setAlarmClock` + `ReavaAlarmReceiver.java` synchronisé automatiquement à chaque modification d'alarme ou d'événement.
+- **Amélioration obtenue** : Les alarmes sonnent à la seconde exacte, même quand le téléphone est verrouillé ou l'application fermée.
+
+---
+
+### Étape 6 : Défilement élastique fluide et page publique de partage (`v1.5.1`)
+- **Problème constaté** : L'arrêt sec en haut et en bas des listes donnait une sensation rigide, moins agréable que les applications alarmes natives.
+- **Changements effectués** :
+  - Activation de `OVER_SCROLL_ALWAYS` sur la WebView + physique de rebond élastique amorti (`cubic-bezier 380 ms`) sur le conteneur principal `<main>`, avec barre de défilement verticale masquée.
+  - Création de la page publique minimaliste (`apps/reava-alarm/download/index.html`) déployée sur GitHub Pages avec bouton de téléchargement 1-clic et QR code.
+  - Mise en place de la télémétrie gratuite (PostHog EU + Supabase) et du Hub de supervision local sur PC (`donnees-supervision/`).
+- **Amélioration obtenue** : Sensation tactile fluide et naturelle, et lien unique prêt à être partagé sur WhatsApp ou en statut.
+
+---
+
+### Étape 7 : Refonte visuelle des onglets et ergonomie au pouce (`v1.6`)
+- **Problèmes constatés après retours et analyse visuelle** :
+  - Le bouton `+` tout en haut de l'écran était difficile à atteindre d'une seule main.
+  - L'onglet `Groupes` affichait un sous-titre redondant (`3 alarmes`) alors que les pastilles horaires étaient déjà visibles.
+  - L'onglet `Événements` affichait trop de texte en bas de chaque ligne (notes complètes + formules redondantes) et devenait chargé.
+- **Changements effectués** :
+  - **Tous les onglets** : retrait du `+` en haut et ajout d'un bouton `+` circulaire **blanc pur** flottant en bas à droite (zone du pouce, sans excès de vert).
+  - **Onglet `Groupes`** : suppression du compteur d'alarmes tout en conservant un espace blanc aéré entre le titre du groupe et les horaires.
+  - **Onglet `Événements`** :
+    - Bande `CYCLES` compacte sur 1 ligne en typographie serif sombre (`Mensuel` / `Annuel`).
+    - Classement chronologique par mois (`DÉCEMBRE`, `JANVIER`...).
+    - Tuiles calendrier gris clair uniformes (`5 DÉC`, `28 DÉC`...) pour tous les événements, sans bloc vert agressif ; seule une pastille verte douce `Demain` ou `Aujourd'hui` s'affiche à côté du titre.
+    - 2 lignes synthétiques propres par événement + petite icône note discrète.
+    - **Carte centrée d'aperçu de la note** : un simple toucher sur la date (ex. `5 DÉC`) ou sur l'icône note ouvre la note complète au milieu de l'écran avec boutons `Modifier` et `Fermer`.
+- **Amélioration obtenue** : Interface nettement plus aérée, lisible en un coup d'œil et confortable à une main.
+
+---
+
+### Étape 8 : Écran d'arrêt plein écran, notification directe, bouton Retour et langue système (`v1.7`)
+- **Problèmes réels découverts en test terrain** :
+  1. Quand une alarme sonnait en arrière-plan ou écran verrouillé, il manquait une vraie page plein écran pour l'arrêter facilement.
+  2. L'alarme n'apparaissait pas dans la barre de notifications Android avec un bouton direct `Arrêter`.
+  3. Appuyer sur le bouton **Retour** du téléphone depuis un écran d'édition fermait directement l'application au lieu de revenir à l'écran précédent (comme la croix `X`).
+  4. L'application était uniquement en français, sans s'adapter aux téléphones configurés en anglais.
+- **Changements effectués** :
+  - **Écran natif plein écran d'arrêt (`AlarmRingActivity.java`)** : s'affiche instantanément par-dessus l'écran verrouillé (`showWhenLocked`, `turnScreenOn`, `USE_FULL_SCREEN_INTENT`), dans le design blanc/vert REava, avec l'heure en grand, le titre, les notes éventuelles, un bouton `Répéter` et un gros bouton `Arrêter`.
+  - **Notification d'alarme Android (`ReavaAlarmReceiver.java`)** : canal haute priorité `CATEGORY_ALARM`, notification persistante pendant la sonnerie avec boutons directs **Arrêter** et **Répéter** utilisables directement depuis le tiroir de notifications, plus demande propre de permission `POST_NOTIFICATIONS` sur Android 13+.
+  - **Navigation Retour Android classique (`MainActivity.java` + `window.__reavaHandleBack`)** : le bouton Retour ferme d'abord les sous-fenêtres ouvertes (sélecteur de sonnerie, feuilles d'options, éditeur d'alarme/groupe/événement, carte d'aperçu de note), puis revient à l'onglet `Alarme` si on est sur `Groupes` ou `Événements`, et ne quitte l'application que depuis l'écran principal.
+  - **Prise en compte automatique de la langue du téléphone (`i18n.ts` + `Locale.getDefault()`)** : détection automatique Français (`fr`) / Anglais (`en`, fallback international) pour toute l'interface, les dates, les cycles, l'écran de sonnerie et la notification Android.
+  - **Événement annuel du 24 décembre** : ajout par défaut du rappel annuel `13e mois & Noël` le 24 décembre à 09:00 avec sa note dédiée.
+- **Amélioration obtenue** : Une application d'alarme complète, fiable en conditions réelles, naturelle à naviguer et prête pour une diffusion internationale.
+
+---
+
+## 4. Chaîne de déploiement reproductible (de la modification à l'APK livré)
+
+1. **Développement & vérification locale** :
+   - Modifier le code dans `REava/apps/reava-alarm/src/` (ou les classes natives injectées dans `.github/workflows/build-alarm-apk.yml`).
+   - Compiler et vérifier avec `npm run build:alarm`.
+   - Mettre à jour la version ciblée dans `apps/reava-alarm/download/index.html`.
+2. **Publication Git & compilation Android Cloud** :
+   - `git commit` puis `git push origin main`.
+   - GitHub Actions exécute automatiquement :
+     - `Build REava Alarme Android APK` (~3 min) -> génère l'artefact `REava-Alarme.apk`.
+     - `Deploy REava Suite to GitHub Pages (HTTPS)` -> met à jour la page publique `/REava/alarme/`.
+3. **Distribution Release & copies locales** :
+   - Télécharger l'artefact `REava-Alarme.apk` validé (> 2,5 Mo, archive ZIP/APK intacte).
+   - Copier l'APK sur le PC (`REava/REava-Alarme.apk` et dossier racine).
+   - Créer la GitHub Release correspondante (`alarm-vX.Y`) et y attacher `REava-Alarme.apk`.
+   - Vérifier que le lien public `https://etonam212g5-art.github.io/REava/alarme/` pointe vers la nouvelle Release.
+4. **Test sur téléphone réel & suivi** :
+   - Désinstaller l'ancienne version si la signature debug change, installer le nouvel APK, tester une alarme écran verrouillé, la notification, le bouton Retour et les 3 onglets.
+   - Suivre l'adoption via le Hub local `REava_Supervision.bat`.

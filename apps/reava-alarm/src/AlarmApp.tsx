@@ -3,6 +3,7 @@ import {
   AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText
 } from 'lucide-react';
 import { ReavaLogo, dbGet, dbSet, initTelemetry, trackEvent } from '@reava/core';
+import { T, DAY_LABELS, DAY_SHORT, MONTH_FULL, MONTH_SHORT, MONTH_DATE } from './i18n';
 
 type BuiltinToneId =
   | 'silent'
@@ -81,8 +82,11 @@ interface NativeAlarmBridge {
   listAlarms?: () => string;
   play?: (titleOrDefault: string, maxPlays: number) => boolean;
   stop?: () => void;
-  scheduleAlarm?: (reqCode: number, triggerAtMillis: number, title: string, tone: string, vibrate: boolean) => void;
+  scheduleAlarm?: (reqCode: number, triggerAtMillis: number, title: string, tone: string, vibrate: boolean, snoozeMin?: number, notes?: string) => void;
   cancelAllAlarms?: () => void;
+  showRingingNotification?: (timeStr: string, title: string, snoozeMin: number, notes: string) => void;
+  dismissRingingNotification?: () => void;
+  isNativeRinging?: () => boolean;
 }
 
 function getNativeBridge(): NativeAlarmBridge | null {
@@ -91,8 +95,8 @@ function getNativeBridge(): NativeAlarmBridge | null {
 }
 
 const DEFAULT_DEVICE_TONES: { id: string; label: string }[] = [
-  { id: 'silent', label: 'Silencieux' },
-  { id: 'default', label: 'Par défaut (Rise Slowly)' },
+  { id: 'silent', label: T.silent },
+  { id: 'default', label: T.defaultTone },
   { id: 'after_the_rain', label: 'After The Rain' },
   { id: 'alarm', label: 'Alarm' },
   { id: 'beep', label: 'Beep' },
@@ -111,65 +115,74 @@ const DEFAULT_DEVICE_TONES: { id: string; label: string }[] = [
   { id: 'warm_night', label: 'Warm Night' },
 ];
 
-const DAY_LABELS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const DAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 const STORAGE_KEY = 'reava_alarm_v7';
 
 const INITIAL_GROUPS: AlarmGroup[] = [
-  { id: 'grp-morning', name: 'Routine Matinale', tone: 'rise_slowly', enabled: true },
-  { id: 'grp-focus', name: 'Journée Focus', tone: 'pulse_signal', enabled: false },
-  { id: 'grp-sport', name: 'Sport & Hydratation', tone: 'busy_marimba', enabled: false },
-  { id: 'grp-evening', name: 'Soirée & Repos', tone: 'warm_night', enabled: false },
-  { id: 'grp-weekend', name: 'Week-end', tone: 'rainy_day', enabled: false },
+  { id: 'grp-morning', name: T.sampleGrpMorning, tone: 'rise_slowly', enabled: true },
+  { id: 'grp-focus', name: T.sampleGrpFocus, tone: 'pulse_signal', enabled: false },
+  { id: 'grp-sport', name: T.sampleGrpSport, tone: 'busy_marimba', enabled: false },
+  { id: 'grp-evening', name: T.sampleGrpEvening, tone: 'warm_night', enabled: false },
+  { id: 'grp-weekend', name: T.sampleGrpWeekend, tone: 'rainy_day', enabled: false },
 ];
 
 const INITIAL_ALARMS: AlarmItem[] = [
   { id: 'a1', time: '06:00', label: '', days: [0, 1, 2, 3, 4], enabled: true, tone: 'default', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-morning'] },
   { id: 'a2', time: '06:20', label: '', days: [0, 1, 2, 3, 4], enabled: true, tone: 'rise_slowly', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-morning'] },
-  { id: 'a3', time: '06:40', label: 'Départ', days: [0, 1, 2, 3, 4], enabled: true, tone: 'sunrise', snoozeMin: 5, vibrate: true, deleteAfterRing: false, groupIds: ['grp-morning'] },
+  { id: 'a3', time: '06:40', label: T.sampleDepart, days: [0, 1, 2, 3, 4], enabled: true, tone: 'sunrise', snoozeMin: 5, vibrate: true, deleteAfterRing: false, groupIds: ['grp-morning'] },
   { id: 'a4', time: '09:00', label: '', days: [0, 1, 2, 3, 4], enabled: false, tone: 'pulse_signal', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-focus'] },
   { id: 'a5', time: '11:30', label: '', days: [0, 1, 2, 3, 4], enabled: false, tone: 'busy_marimba', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-focus', 'grp-sport'] },
-  { id: 'a6', time: '18:00', label: 'Sport', days: [0, 2, 4], enabled: false, tone: 'synth_arpeggio', snoozeMin: 5, vibrate: true, deleteAfterRing: false, groupIds: ['grp-sport'] },
-  { id: 'a7', time: '22:00', label: 'Repos', days: [0, 1, 2, 3, 4, 5, 6], enabled: false, tone: 'warm_night', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-evening'] },
+  { id: 'a6', time: '18:00', label: T.sampleSport, days: [0, 2, 4], enabled: false, tone: 'synth_arpeggio', snoozeMin: 5, vibrate: true, deleteAfterRing: false, groupIds: ['grp-sport'] },
+  { id: 'a7', time: '22:00', label: T.sampleRest, days: [0, 1, 2, 3, 4, 5, 6], enabled: false, tone: 'warm_night', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-evening'] },
   { id: 'a8', time: '08:30', label: '', days: [5, 6], enabled: false, tone: 'rainy_day', snoozeMin: 10, vibrate: true, deleteAfterRing: false, groupIds: ['grp-weekend'] },
 ];
 
 const INITIAL_CYCLES: EventCycle[] = [
-  { id: 'cyc-monthly', name: 'Échéances mensuelles', recurrence: 'monthly', enabled: true },
-  { id: 'cyc-yearly', name: 'Dates annuelles', recurrence: 'yearly', enabled: true },
+  { id: 'cyc-monthly', name: T.cycleMonthlyName, recurrence: 'monthly', enabled: true },
+  { id: 'cyc-yearly', name: T.cycleYearlyName, recurrence: 'yearly', enabled: true },
 ];
 
 const INITIAL_EVENTS: EventAlarm[] = [
   {
     id: 'ev-1',
-    title: 'Loyer & charges',
+    title: T.sampleEv1Title,
     date: '2026-12-05',
     time: '09:00',
     recurrence: 'monthly',
     cycleId: 'cyc-monthly',
-    notes: 'Vérifier le virement mensuel et archiver la quittance.',
+    notes: T.sampleEv1Note,
     tone: 'waltz_piano',
     enabled: true,
   },
   {
+    id: 'ev-4',
+    title: T.sampleEv4Title,
+    date: '2026-12-24',
+    time: '09:00',
+    recurrence: 'yearly',
+    cycleId: 'cyc-yearly',
+    notes: T.sampleEv4Note,
+    tone: 'bell',
+    enabled: true,
+  },
+  {
     id: 'ev-2',
-    title: 'Bilan du mois',
+    title: T.sampleEv2Title,
     date: '2026-12-28',
     time: '18:00',
     recurrence: 'monthly',
     cycleId: 'cyc-monthly',
-    notes: 'Faire le point budget, objectifs et planning du mois suivant.',
+    notes: T.sampleEv2Note,
     tone: 'rainy_day',
     enabled: true,
   },
   {
     id: 'ev-3',
-    title: 'Renouvellement annuel',
+    title: T.sampleEv3Title,
     date: '2026-12-31',
     time: '10:00',
     recurrence: 'yearly',
     cycleId: 'cyc-yearly',
-    notes: 'Vérifier assurances, domaines et abonnements annuels.',
+    notes: T.sampleEv3Note,
     tone: 'sunrise',
     enabled: true,
   },
@@ -373,40 +386,34 @@ function computeCountFromEnd(start: string, end: string, intervalMin: number): n
 }
 
 function formatSuccinctSubtitle(days: number[], label?: string): string {
-  let d = 'Une fois';
-  if (days.length === 7) d = 'Tous les jours';
-  else if (days.length === 5 && [0, 1, 2, 3, 4].every((x) => days.includes(x))) d = 'Lun - Ven';
-  else if (days.length === 2 && days.includes(5) && days.includes(6)) d = 'Week-end';
+  let d: string = T.once;
+  if (days.length === 7) d = T.everyDay;
+  else if (days.length === 5 && [0, 1, 2, 3, 4].every((x) => days.includes(x))) d = T.weekdays;
+  else if (days.length === 2 && days.includes(5) && days.includes(6)) d = T.weekend;
   else if (days.length > 0) d = days.map((i) => DAY_SHORT[i]).join(', ');
   return label?.trim() ? `${d} · ${label.trim()}` : d;
 }
 
 function formatRepeatLabel(days: number[]): string {
-  if (days.length === 0) return 'Une fois';
-  if (days.length === 7) return 'Tous les jours';
-  if (days.length === 5 && [0, 1, 2, 3, 4].every((x) => days.includes(x))) return 'Lun - Ven';
-  if (days.length === 2 && days.includes(5) && days.includes(6)) return 'Week-end';
+  if (days.length === 0) return T.once;
+  if (days.length === 7) return T.everyDay;
+  if (days.length === 5 && [0, 1, 2, 3, 4].every((x) => days.includes(x))) return T.weekdays;
+  if (days.length === 2 && days.includes(5) && days.includes(6)) return T.weekend;
   return days.map((i) => DAY_SHORT[i]).join(', ');
 }
 
 function formatRecurrenceLabel(r: EventRecurrence): string {
-  if (r === 'monthly') return 'Chaque mois';
-  if (r === 'yearly') return 'Chaque année';
-  return 'Une fois';
+  if (r === 'monthly') return T.monthly;
+  if (r === 'yearly') return T.yearly;
+  return T.once;
 }
-
-const MONTH_FULL_FR = [
-  'JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN',
-  'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE',
-];
-const MONTH_SHORT_FR = ['JAN', 'FÉV', 'MAR', 'AVR', 'MAI', 'JUI', 'JUL', 'AOÛ', 'SEP', 'OCT', 'NOV', 'DÉC'];
 
 function getNextEventMeta(ev: EventAlarm, refNow: Date): {
   nextDate: Date;
   dayNum: number;
   monthShort: string;
   monthHeader: string;
-  imminentLabel: 'Aujourd’hui' | 'Demain' | null;
+  imminentLabel: string | null;
 } {
   const parts = ev.date.split('-').map(Number);
   const ey = parts[0] || refNow.getFullYear();
@@ -428,13 +435,13 @@ function getNextEventMeta(ev: EventAlarm, refNow: Date): {
 
   const nextStart = new Date(next.getFullYear(), next.getMonth(), next.getDate());
   const diffDays = Math.round((nextStart.getTime() - todayStart.getTime()) / 86400000);
-  const imminentLabel = diffDays === 0 ? 'Aujourd’hui' : diffDays === 1 ? 'Demain' : null;
+  const imminentLabel = diffDays === 0 ? T.today : diffDays === 1 ? T.tomorrow : null;
   const mIdx = next.getMonth();
   return {
     nextDate: next,
     dayNum: next.getDate(),
-    monthShort: MONTH_SHORT_FR[mIdx] || 'DÉC',
-    monthHeader: MONTH_FULL_FR[mIdx] || 'DÉCEMBRE',
+    monthShort: MONTH_SHORT[mIdx] || MONTH_SHORT[11],
+    monthHeader: MONTH_FULL[mIdx] || MONTH_FULL[11],
     imminentLabel,
   };
 }
@@ -444,10 +451,9 @@ function formatEventDate(dateStr: string, recurrence: EventRecurrence): string {
   if (parts.length !== 3) return dateStr;
   const day = parseInt(parts[2], 10);
   const month = parseInt(parts[1], 10);
-  const months = ['jan.', 'fév.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-  const mLabel = months[Math.max(0, Math.min(11, month - 1))];
-  if (recurrence === 'monthly') return `Chaque ${day} du mois`;
-  if (recurrence === 'yearly') return `Chaque ${day} ${mLabel}`;
+  const mLabel = MONTH_DATE[Math.max(0, Math.min(11, month - 1))];
+  if (recurrence === 'monthly') return T.everyDayOfMonth(day);
+  if (recurrence === 'yearly') return T.everyYearDate(day, mLabel);
   return `${day} ${mLabel} ${parts[0]}`;
 }
 
@@ -593,7 +599,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.6');
+    initTelemetry('reava-alarm', '1.7');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -611,8 +617,8 @@ export function AlarmApp() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const seen = new Set<string>(['silent', 'default']);
           const nativeList: { id: string; label: string }[] = [
-            { id: 'silent', label: 'Silencieux' },
-            { id: 'default', label: 'Par défaut (Rise Slowly)' },
+            { id: 'silent', label: T.silent },
+            { id: 'default', label: T.defaultTone },
           ];
           parsed.forEach((item) => {
             const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -636,7 +642,7 @@ export function AlarmApp() {
   const getToneLabel = (toneId: string): string => {
     const custom = customTones.find((c) => c.id === toneId);
     if (custom) return custom.name;
-    return deviceTones.find((t) => t.id === toneId)?.label || DEFAULT_DEVICE_TONES.find((t) => t.id === toneId)?.label || 'Par défaut (Rise Slowly)';
+    return deviceTones.find((t) => t.id === toneId)?.label || DEFAULT_DEVICE_TONES.find((t) => t.id === toneId)?.label || T.defaultTone;
   };
 
   const closeSoundPicker = () => {
@@ -679,7 +685,7 @@ export function AlarmApp() {
           if (cand.getTime() <= nowDate.getTime() + 1000) continue;
           const dayIdx = (cand.getDay() + 6) % 7;
           if (a.days.length === 0 || a.days.includes(dayIdx)) {
-            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || 'Alarme', getToneLabel(a.tone), a.vibrate !== false);
+            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getToneLabel(a.tone), a.vibrate !== false, a.snoozeMin || 10, '');
             break;
           }
         }
@@ -705,7 +711,7 @@ export function AlarmApp() {
             target = d0.getTime() > nowDate.getTime() + 1000 ? d0 : new Date(nowDate.getFullYear() + 1, em - 1, ed, hh, mm, 0, 0);
           }
           if (target) {
-            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true);
+            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true, 10, ev.notes || '');
           }
         });
       });
@@ -728,7 +734,7 @@ export function AlarmApp() {
           lastTriggeredRef.current = key;
           void triggerRing({
             time: matchAlarm.time,
-            title: matchAlarm.label || 'Alarme',
+            title: matchAlarm.label || T.alarmFallbackTitle,
             tone: matchAlarm.tone,
             snoozeMin: matchAlarm.snoozeMin,
             vibrate: matchAlarm.vibrate,
@@ -767,17 +773,91 @@ export function AlarmApp() {
     previewStopRef.current = null;
     stopToneRef.current?.();
     setRinging(payload);
-    stopToneRef.current = await playToneOrCustomAudio(payload.tone, getToneLabel(payload.tone), customTones, toneManifest);
-    if (payload.vibrate !== false) {
-      navigator.vibrate?.([300, 150, 300, 150, 300]);
+    const bridge = getNativeBridge();
+    try {
+      bridge?.showRingingNotification?.(payload.time, payload.title, payload.snoozeMin, payload.notes || '');
+    } catch { /* ignore */ }
+    // Avoid playing double audio if native AlarmReceiver is already ringing on Android
+    const alreadyNative = bridge?.isNativeRinging?.() === true;
+    if (!alreadyNative) {
+      stopToneRef.current = await playToneOrCustomAudio(payload.tone, getToneLabel(payload.tone), customTones, toneManifest);
+      if (payload.vibrate !== false) {
+        navigator.vibrate?.([300, 150, 300, 150, 300]);
+      }
     }
   };
 
   const stopRing = () => {
     stopToneRef.current?.();
     stopToneRef.current = null;
+    try {
+      const bridge = getNativeBridge();
+      bridge?.stop?.();
+      bridge?.dismissRingingNotification?.();
+    } catch { /* ignore */ }
     setRinging(null);
   };
+
+  // Expose native Android back-button & notification-stop hooks on window
+  const backHandlerRef = useRef<() => boolean>(() => false);
+  backHandlerRef.current = () => {
+    if (ringing) return true;
+    if (soundPickerTarget) {
+      closeSoundPicker();
+      return true;
+    }
+    if (subSheet) {
+      setSubSheet(null);
+      return true;
+    }
+    if (alarmModalOpen) {
+      setAlarmModalOpen(false);
+      setAlarmOpenedFromGroup(false);
+      return true;
+    }
+    if (grpIntervalSheetOpen) {
+      setGrpIntervalSheetOpen(false);
+      return true;
+    }
+    if (groupModalOpen) {
+      setGroupModalOpen(false);
+      return true;
+    }
+    if (evOccurrenceSheetOpen) {
+      setEvOccurrenceSheetOpen(false);
+      return true;
+    }
+    if (eventModalOpen) {
+      setEventModalOpen(false);
+      return true;
+    }
+    if (notePreviewEvent) {
+      setNotePreviewEvent(null);
+      return true;
+    }
+    if (tab !== 'alarms') {
+      setTab('alarms');
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    const w = window as unknown as {
+      __reavaHandleBack?: () => boolean;
+      __reavaSyncStop?: () => void;
+    };
+    w.__reavaHandleBack = () => backHandlerRef.current();
+    w.__reavaSyncStop = () => {
+      stopToneRef.current?.();
+      stopToneRef.current = null;
+      setRinging(null);
+    };
+    return () => {
+      delete w.__reavaHandleBack;
+      delete w.__reavaSyncStop;
+    };
+  }, []);
 
   const snoozeRing = () => {
     if (!ringing) return;
@@ -932,7 +1012,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.6', 'alarm_created');
+      trackEvent('reava-alarm', '1.7', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1007,10 +1087,10 @@ export function AlarmApp() {
     const id = editingGroupId || `grp-${Date.now()}`;
     const existing = groups.find((g) => g.id === id);
     const enabled = existing ? existing.enabled : true;
-    const updatedGroup: AlarmGroup = { id, name: grpName.trim() || 'Groupe', tone: grpTone, enabled };
+    const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.6', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '1.7', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1097,7 +1177,7 @@ export function AlarmApp() {
           ev.id === editingEventId
             ? {
                 ...ev,
-                title: evTitle.trim() || 'Événement',
+                title: evTitle.trim() || T.eventDefaultTitle,
                 date: primary.date,
                 time: primary.time,
                 extraSlots: extraSlots.length > 0 ? extraSlots : undefined,
@@ -1113,7 +1193,7 @@ export function AlarmApp() {
       setEvents((prev) => [
         {
           id: `ev-${Date.now()}`,
-          title: evTitle.trim() || 'Événement',
+          title: evTitle.trim() || T.eventDefaultTitle,
           date: primary.date,
           time: primary.time,
           extraSlots: extraSlots.length > 0 ? extraSlots : undefined,
@@ -1126,7 +1206,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.6', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '1.7', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
@@ -1179,7 +1259,7 @@ export function AlarmApp() {
       <div className="w-full h-full sm:max-w-[418px] sm:max-h-[835px] sm:rounded-[26px] sm:border sm:border-neutral-200 bg-white text-[#1a1a1a] flex flex-col overflow-hidden sm:shadow-xl relative text-[97%]">
         {/* Ultra-clean REava Header (+ moved to thumb-friendly white floating circle at bottom-right) */}
         <header className="px-5 pt-3.5 pb-2.5 bg-white border-b border-neutral-100 flex items-center justify-between shrink-0">
-          <ReavaLogo size={24} subtitle="Alarme" />
+          <ReavaLogo size={24} subtitle={T.appSubtitle} />
         </header>
 
         {/* Main Content with silky elastic overscroll */}
@@ -1307,7 +1387,7 @@ export function AlarmApp() {
                 {/* Compact 1-row serif CYCLES pills (always bold & dark) */}
                 <div className="space-y-2 pb-3 border-b border-neutral-100">
                   <div className="text-[11.5px] font-serif font-bold uppercase tracking-[0.12em] text-[#525252]">
-                    Cycles
+                    {T.cycles}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {cycles.map((cyc) => (
@@ -1316,11 +1396,11 @@ export function AlarmApp() {
                         className="px-3.5 py-2.5 rounded-full border border-neutral-200 bg-[#fafafa] flex items-center justify-between gap-2"
                       >
                         <span className="text-[14.5px] font-serif font-bold text-[#1a1a1a] truncate">
-                          {cyc.recurrence === 'monthly' ? 'Mensuel' : 'Annuel'}
+                          {cyc.recurrence === 'monthly' ? T.cycleMonthlyShort : T.cycleYearlyShort}
                         </span>
                         <button
                           onClick={() => toggleCycle(cyc.id)}
-                          aria-label={`Activer ${cyc.name}`}
+                          aria-label={T.toggle}
                           className={`shrink-0 w-[40px] h-[23px] rounded-full p-[2.5px] transition flex items-center ${
                             cyc.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
                           }`}
@@ -1461,7 +1541,7 @@ export function AlarmApp() {
               <div className="rounded-2xl bg-[#f7f8f7] p-4 text-[13.5px] text-[#3a3a3a] leading-relaxed min-h-[72px]">
                 {notePreviewEvent.notes?.trim()
                   ? notePreviewEvent.notes
-                  : 'Aucune note enregistrée pour cet événement.'}
+                  : T.noNoteSaved}
               </div>
 
               <div className="flex gap-2 pt-1">
@@ -1474,14 +1554,14 @@ export function AlarmApp() {
                   }}
                   className="flex-1 py-2.5 rounded-xl bg-neutral-100 text-[#1a1a1a] text-[13.5px] font-medium"
                 >
-                  Modifier
+                  {T.edit}
                 </button>
                 <button
                   type="button"
                   onClick={() => setNotePreviewEvent(null)}
                   className="flex-1 py-2.5 rounded-xl bg-[#1a1a1a] text-white text-[13.5px] font-medium"
                 >
-                  Fermer
+                  {T.close}
                 </button>
               </div>
             </div>
@@ -1497,7 +1577,7 @@ export function AlarmApp() {
             }`}
           >
             <AlarmClock className="w-[19px] h-[19px]" />
-            <span className="text-[10.5px] font-medium mt-0.5">Alarme</span>
+            <span className="text-[10.5px] font-medium mt-0.5">{T.tabAlarms}</span>
           </button>
           <button
             onClick={() => setTab('groups')}
@@ -1506,7 +1586,7 @@ export function AlarmApp() {
             }`}
           >
             <Layers className="w-[19px] h-[19px]" />
-            <span className="text-[10.5px] font-medium mt-0.5">Groupes</span>
+            <span className="text-[10.5px] font-medium mt-0.5">{T.tabGroups}</span>
           </button>
           <button
             onClick={() => setTab('events')}
@@ -1515,7 +1595,7 @@ export function AlarmApp() {
             }`}
           >
             <Calendar className="w-[19px] h-[19px]" />
-            <span className="text-[10.5px] font-medium mt-0.5">Événements</span>
+            <span className="text-[10.5px] font-medium mt-0.5">{T.tabEvents}</span>
           </button>
         </nav>
 
@@ -1533,13 +1613,13 @@ export function AlarmApp() {
                   <X className="w-5 h-5 stroke-[1.75]" />
                 </button>
                 <h2 className="text-[18px] font-medium text-[#1a1a1a]">
-                  {editingGroupId ? 'Modifier le groupe' : 'Nouveau groupe'}
+                  {editingGroupId ? T.editGroup : T.newGroup}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={saveGroup}
-                aria-label="Enregistrer"
+                aria-label={T.save}
                 className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
               >
                 <Check className="w-5 h-5 stroke-[1.9]" />
@@ -1551,7 +1631,7 @@ export function AlarmApp() {
               <input
                 value={grpName}
                 onChange={(e) => setGrpName(e.target.value)}
-                placeholder="Nom du groupe"
+                placeholder={T.groupNamePlaceholder}
                 className="w-full px-4 py-3 rounded-xl bg-neutral-100 text-[15px] outline-none"
               />
 
@@ -1560,7 +1640,7 @@ export function AlarmApp() {
                 onClick={() => setSoundPickerTarget('group')}
                 className="w-full py-3.5 flex items-center justify-between text-left"
               >
-                <span className="text-[16px] text-[#1a1a1a]">Sonnerie du groupe</span>
+                <span className="text-[16px] text-[#1a1a1a]">{T.groupRingtone}</span>
                 <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e] max-w-[50%]">
                   <span className="truncate">{getToneLabel(grpTone)}</span>
                   <ChevronRight className="w-4 h-4 shrink-0 text-[#c2c2c2]" />
@@ -1569,23 +1649,23 @@ export function AlarmApp() {
 
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-100 text-xs font-medium">
                 <button type="button" onClick={() => setGrpMode('select')} className={`py-2 rounded-lg transition ${grpMode === 'select' ? 'bg-white text-[#1a1a1a] shadow-sm' : 'text-neutral-500'}`}>
-                  Sélectionner
+                  {T.modeSelect}
                 </button>
                 <button type="button" onClick={() => setGrpMode('interval')} className={`py-2 rounded-lg transition ${grpMode === 'interval' ? 'bg-white text-[#1a1a1a] shadow-sm' : 'text-neutral-500'}`}>
-                  Par intervalle
+                  {T.modeInterval}
                 </button>
               </div>
 
               {grpMode === 'select' ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#9e9e9e]">Horaires du groupe</span>
+                    <span className="text-xs text-[#9e9e9e]">{T.groupTimes}</span>
                     <button
                       type="button"
                       onClick={() => openNewAlarm(true)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-[#1db954] px-2.5 py-1.5 rounded-lg hover:bg-[#f4fbf6]"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Ajouter une alarme
+                      <Plus className="w-3.5 h-3.5" /> {T.addAlarm}
                     </button>
                   </div>
                   <div className="divide-y divide-neutral-100">
@@ -1628,7 +1708,7 @@ export function AlarmApp() {
                 <div className="space-y-6 pt-1">
                   {/* Heure de début */}
                   <div className="flex items-center justify-between py-1">
-                    <span className="text-[16px] text-[#1a1a1a]">Heure de début</span>
+                    <span className="text-[16px] text-[#1a1a1a]">{T.startTime}</span>
                     <input
                       type="time"
                       value={grpStart}
@@ -1643,9 +1723,9 @@ export function AlarmApp() {
                     onClick={() => setGrpIntervalSheetOpen(true)}
                     className="w-full py-2 flex items-center justify-between text-left"
                   >
-                    <span className="text-[16px] text-[#1a1a1a]">Intervalle</span>
+                    <span className="text-[16px] text-[#1a1a1a]">{T.interval}</span>
                     <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e]">
-                      {grpInterval} minutes
+                      {grpInterval} {T.minutes}
                       <ChevronRight className="w-4 h-4 text-[#c2c2c2]" />
                     </span>
                   </button>
@@ -1653,7 +1733,7 @@ export function AlarmApp() {
                   {/* Nombre de fois <-> Heure de fin (calcul automatique bidirectionnel) */}
                   <div className="grid grid-cols-2 gap-4">
                     <label className="space-y-1.5">
-                      <span className="text-[13px] text-[#8e8e93]">Nombre de fois</span>
+                      <span className="text-[13px] text-[#8e8e93]">{T.count}</span>
                       <input
                         type="number"
                         min={2}
@@ -1664,7 +1744,7 @@ export function AlarmApp() {
                       />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="text-[13px] text-[#8e8e93]">Heure de fin</span>
+                      <span className="text-[13px] text-[#8e8e93]">{T.endTime}</span>
                       <input
                         type="time"
                         value={grpEnd}
@@ -1676,7 +1756,7 @@ export function AlarmApp() {
 
                   {/* Jours avec son léger */}
                   <div className="space-y-2.5 pt-1">
-                    <span className="text-[13px] text-[#8e8e93]">Jours</span>
+                    <span className="text-[13px] text-[#8e8e93]">{T.days}</span>
                     <div className="flex justify-between gap-1">
                       {DAY_LABELS.map((lbl, idx) => (
                         <button
@@ -1708,16 +1788,16 @@ export function AlarmApp() {
                 }}
                 className="w-full py-4 bg-[#fdf2f2] border-t border-[#f7e2e2] text-[#c76a6a] text-[15px] font-medium flex items-center justify-center gap-2 shrink-0 active:bg-[#fbe7e7] transition"
               >
-                <Trash2 className="w-4 h-4" /> Supprimer
+                <Trash2 className="w-4 h-4" /> {T.delete}
               </button>
             )}
 
-            {/* Rounded Interval Picker Sheet (exact match to 02_1000397500.jpg) */}
+            {/* Rounded Interval Picker Sheet */}
             {grpIntervalSheetOpen && (
               <div className="absolute inset-0 z-40 bg-black/30 flex items-end justify-center p-4" onClick={() => setGrpIntervalSheetOpen(false)}>
                 <div onClick={(e) => e.stopPropagation()} className="w-full rounded-[26px] bg-white overflow-hidden shadow-2xl">
                   <div className="px-6 pt-5 pb-2">
-                    <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Intervalle</h3>
+                    <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.interval}</h3>
                   </div>
                   <div className="px-6 max-h-[55vh] overflow-y-auto">
                     {[5, 10, 15, 20, 25, 30, 45, 60].map((m) => (
@@ -1730,7 +1810,7 @@ export function AlarmApp() {
                         }}
                         className="w-full py-3.5 flex items-center justify-between text-left"
                       >
-                        <span className="text-[15.5px] text-[#1a1a1a]">{m} minutes</span>
+                        <span className="text-[15.5px] text-[#1a1a1a]">{m} {T.minutes}</span>
                         <span className={`w-[21px] h-[21px] rounded-full ${grpInterval === m ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'}`} />
                       </button>
                     ))}
@@ -1740,7 +1820,7 @@ export function AlarmApp() {
                     onClick={() => setGrpIntervalSheetOpen(false)}
                     className="w-full py-4 border-t border-neutral-100 text-center text-[15px] font-medium text-[#1a1a1a] active:bg-neutral-50"
                   >
-                    Annuler
+                    {T.cancel}
                   </button>
                 </div>
               </div>
@@ -1765,13 +1845,13 @@ export function AlarmApp() {
                   <X className="w-5 h-5 stroke-[1.75]" />
                 </button>
                 <h2 className="text-[18px] font-medium text-[#1a1a1a]">
-                  {editingAlarmId ? 'Modifier l’alarme' : 'Nouvelle alarme'}
+                  {editingAlarmId ? T.editAlarm : T.newAlarm}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={saveAlarm}
-                aria-label="Enregistrer"
+                aria-label={T.save}
                 className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
               >
                 <Check className="w-5 h-5 stroke-[1.9]" />
@@ -1792,7 +1872,7 @@ export function AlarmApp() {
                   onClick={() => setSubSheet('repeat')}
                   className="w-full py-4 flex items-center justify-between text-left active:bg-neutral-50 transition"
                 >
-                  <span className="text-[16px] text-[#1a1a1a]">Répéter</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.repeat}</span>
                   <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e]">
                     {formatRepeatLabel(formDays)}
                     <ChevronRight className="w-4 h-4 text-[#c2c2c2]" />
@@ -1800,11 +1880,11 @@ export function AlarmApp() {
                 </button>
 
                 <div className="w-full py-4 flex items-center justify-between">
-                  <span className="text-[16px] text-[#1a1a1a]">Supprimer après la sonnerie</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.deleteAfterRing}</span>
                   <button
                     type="button"
                     onClick={() => setFormDeleteAfter((v) => !v)}
-                    aria-label="Supprimer après la sonnerie"
+                    aria-label={T.deleteAfterRing}
                     className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
                       formDeleteAfter ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
                     }`}
@@ -1818,7 +1898,7 @@ export function AlarmApp() {
                   onClick={() => setSoundPickerTarget('alarm')}
                   className="w-full py-4 flex items-center justify-between text-left active:bg-neutral-50 transition"
                 >
-                  <span className="text-[16px] text-[#1a1a1a]">Sonnerie</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.ringtone}</span>
                   <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e] max-w-[55%]">
                     <span className="truncate">{getToneLabel(formTone)}</span>
                     <ChevronRight className="w-4 h-4 shrink-0 text-[#c2c2c2]" />
@@ -1830,9 +1910,9 @@ export function AlarmApp() {
                   onClick={() => setSubSheet('label')}
                   className="w-full py-4 flex items-center justify-between text-left active:bg-neutral-50 transition"
                 >
-                  <span className="text-[16px] text-[#1a1a1a]">Libellé</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.label}</span>
                   <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e] max-w-[55%]">
-                    <span className="truncate">{formLabel.trim() || 'Aucun'}</span>
+                    <span className="truncate">{formLabel.trim() || T.none}</span>
                     <ChevronRight className="w-4 h-4 shrink-0 text-[#c2c2c2]" />
                   </span>
                 </button>
@@ -1842,19 +1922,19 @@ export function AlarmApp() {
                   onClick={() => setSubSheet('snooze')}
                   className="w-full py-4 flex items-center justify-between text-left active:bg-neutral-50 transition"
                 >
-                  <span className="text-[16px] text-[#1a1a1a]">Répétition</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.snooze}</span>
                   <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e]">
-                    {formSnooze} minutes
+                    {formSnooze} {T.minutes}
                     <ChevronRight className="w-4 h-4 text-[#c2c2c2]" />
                   </span>
                 </button>
 
                 <div className="w-full py-4 flex items-center justify-between">
-                  <span className="text-[16px] text-[#1a1a1a]">Vibrer lors de la sonnerie</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.vibrateOnRing}</span>
                   <button
                     type="button"
                     onClick={() => setFormVibrate((v) => !v)}
-                    aria-label="Vibrer lors de la sonnerie"
+                    aria-label={T.vibrateOnRing}
                     className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
                       formVibrate ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
                     }`}
@@ -1880,17 +1960,17 @@ export function AlarmApp() {
                 }}
                 className="w-full py-4 bg-[#fdf2f2] border-t border-[#f7e2e2] text-[#c76a6a] text-[15px] font-medium flex items-center justify-center gap-2 shrink-0 active:bg-[#fbe7e7] transition"
               >
-                <Trash2 className="w-4 h-4" /> Supprimer
+                <Trash2 className="w-4 h-4" /> {T.delete}
               </button>
             )}
 
-            {/* Rounded Bottom Sheets matching 02_1000397500.jpg */}
+            {/* Rounded Bottom Sheets */}
             {subSheet && (
               <div className="absolute inset-0 z-40 bg-black/30 flex items-end justify-center p-4" onClick={() => setSubSheet(null)}>
                 <div onClick={(e) => e.stopPropagation()} className="w-full rounded-[26px] bg-white overflow-hidden shadow-2xl">
                   {subSheet === 'repeat' && (
                     <div className="p-5 space-y-4">
-                      <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Répéter</h3>
+                      <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.repeat}</h3>
                       <div className="flex justify-between gap-1">
                         {DAY_LABELS.map((lbl, idx) => (
                           <button
@@ -1908,9 +1988,9 @@ export function AlarmApp() {
                       </div>
                       <div className="flex flex-wrap gap-2 pt-1">
                         {[
-                          { label: 'Une fois', val: [] as number[] },
-                          { label: 'Lun - Ven', val: [0, 1, 2, 3, 4] },
-                          { label: 'Tous les jours', val: [0, 1, 2, 3, 4, 5, 6] },
+                          { label: T.once, val: [] as number[] },
+                          { label: T.weekdays, val: [0, 1, 2, 3, 4] },
+                          { label: T.everyDay, val: [0, 1, 2, 3, 4, 5, 6] },
                         ].map((p) => (
                           <button
                             type="button"
@@ -1926,29 +2006,29 @@ export function AlarmApp() {
                         ))}
                       </div>
                       <button type="button" onClick={() => setSubSheet(null)} className="w-full py-3 rounded-2xl bg-[#1db954] text-white font-medium text-sm">
-                        OK
+                        {T.ok}
                       </button>
                     </div>
                   )}
                   {subSheet === 'label' && (
                     <div className="p-5 space-y-4">
-                      <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Libellé</h3>
+                      <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.label}</h3>
                       <input
                         autoFocus
                         value={formLabel}
                         onChange={(e) => setFormLabel(e.target.value)}
-                        placeholder="Nom de l'alarme"
+                        placeholder={T.labelPlaceholder}
                         className="w-full px-4 py-3 rounded-xl bg-neutral-100 text-sm outline-none"
                       />
                       <button type="button" onClick={() => setSubSheet(null)} className="w-full py-3 rounded-2xl bg-[#1db954] text-white font-medium text-sm">
-                        OK
+                        {T.ok}
                       </button>
                     </div>
                   )}
                   {subSheet === 'snooze' && (
                     <>
                       <div className="px-6 pt-5 pb-2">
-                        <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Répétition</h3>
+                        <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.snooze}</h3>
                       </div>
                       <div className="px-6">
                         {[5, 10, 15, 20, 25, 30].map((m) => (
@@ -1961,7 +2041,7 @@ export function AlarmApp() {
                             }}
                             className="w-full py-3.5 flex items-center justify-between text-left"
                           >
-                            <span className="text-[15.5px] text-[#1a1a1a]">{m} minutes</span>
+                            <span className="text-[15.5px] text-[#1a1a1a]">{m} {T.minutes}</span>
                             <span className={`w-[21px] h-[21px] rounded-full ${formSnooze === m ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'}`} />
                           </button>
                         ))}
@@ -1971,7 +2051,7 @@ export function AlarmApp() {
                         onClick={() => setSubSheet(null)}
                         className="w-full py-4 border-t border-neutral-100 text-center text-[15px] font-medium text-[#1a1a1a] active:bg-neutral-50"
                       >
-                        Annuler
+                        {T.cancel}
                       </button>
                     </>
                   )}
@@ -1995,13 +2075,13 @@ export function AlarmApp() {
                   <X className="w-5 h-5 stroke-[1.75]" />
                 </button>
                 <h2 className="text-[18px] font-medium text-[#1a1a1a]">
-                  {editingEventId ? 'Modifier l’événement' : 'Nouvel événement'}
+                  {editingEventId ? T.editEvent : T.newEvent}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={saveEvent}
-                aria-label="Enregistrer"
+                aria-label={T.save}
                 className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
               >
                 <Check className="w-5 h-5 stroke-[1.9]" />
@@ -2013,14 +2093,14 @@ export function AlarmApp() {
               <input
                 value={evTitle}
                 onChange={(e) => setEvTitle(e.target.value)}
-                placeholder="Titre (ex: Loyer, Anniversaire...)"
+                placeholder={T.eventTitlePlaceholder}
                 className="w-full px-4 py-3 rounded-xl bg-neutral-100 text-[15px] outline-none"
               />
 
               {/* Dates et heures multiples avec bouton + */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[13px] text-[#8e8e93]">Dates et heures</span>
+                  <span className="text-[13px] text-[#8e8e93]">{T.datesAndTimes}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -2031,7 +2111,7 @@ export function AlarmApp() {
                     }
                     className="inline-flex items-center gap-1 text-xs font-medium text-[#1db954] px-2.5 py-1.5 rounded-lg hover:bg-[#f4fbf6]"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Ajouter
+                    <Plus className="w-3.5 h-3.5" /> {T.add}
                   </button>
                 </div>
 
@@ -2057,7 +2137,7 @@ export function AlarmApp() {
                       <button
                         type="button"
                         onClick={() => setEvSlots((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label="Retirer"
+                        aria-label={T.remove}
                         className="p-2 text-[#9e9e9e] hover:text-rose-500"
                       >
                         <X className="w-4 h-4" />
@@ -2067,13 +2147,13 @@ export function AlarmApp() {
                 ))}
               </div>
 
-              {/* Occurrence row (flèche > sans trait, ouvre fenêtre arrondie exacte) */}
+              {/* Occurrence row */}
               <button
                 type="button"
                 onClick={() => setEvOccurrenceSheetOpen(true)}
                 className="w-full py-3.5 flex items-center justify-between text-left active:bg-neutral-50 transition"
               >
-                <span className="text-[16px] text-[#1a1a1a]">Occurrence</span>
+                <span className="text-[16px] text-[#1a1a1a]">{T.occurrence}</span>
                 <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e]">
                   {formatRecurrenceLabel(evRecurrence)}
                   <ChevronRight className="w-4 h-4 text-[#c2c2c2]" />
@@ -2086,7 +2166,7 @@ export function AlarmApp() {
                 onClick={() => setSoundPickerTarget('event')}
                 className="w-full py-3.5 flex items-center justify-between text-left active:bg-neutral-50 transition"
               >
-                <span className="text-[16px] text-[#1a1a1a]">Sonnerie</span>
+                <span className="text-[16px] text-[#1a1a1a]">{T.ringtone}</span>
                 <span className="flex items-center gap-1 text-[14px] text-[#9e9e9e] max-w-[55%]">
                   <span className="truncate">{getToneLabel(evTone)}</span>
                   <ChevronRight className="w-4 h-4 shrink-0 text-[#c2c2c2]" />
@@ -2094,12 +2174,12 @@ export function AlarmApp() {
               </button>
 
               <div className="space-y-1.5 pt-1">
-                <span className="text-xs text-neutral-500">Notes sur ce jour et cette heure</span>
+                <span className="text-xs text-neutral-500">{T.notesLabel}</span>
                 <textarea
                   value={evNotes}
                   onChange={(e) => setEvNotes(e.target.value)}
                   rows={4}
-                  placeholder="Ajoutez vos notes..."
+                  placeholder={T.notesPlaceholder}
                   className="w-full p-3.5 rounded-xl bg-neutral-100 text-[13.5px] outline-none resize-none"
                 />
               </div>
@@ -2115,23 +2195,23 @@ export function AlarmApp() {
                 }}
                 className="w-full py-4 bg-[#fdf2f2] border-t border-[#f7e2e2] text-[#c76a6a] text-[15px] font-medium flex items-center justify-center gap-2 shrink-0 active:bg-[#fbe7e7] transition"
               >
-                <Trash2 className="w-4 h-4" /> Supprimer
+                <Trash2 className="w-4 h-4" /> {T.delete}
               </button>
             )}
 
-            {/* Rounded Occurrence Picker Sheet (exact match to 02_1000397500.jpg) */}
+            {/* Rounded Occurrence Picker Sheet */}
             {evOccurrenceSheetOpen && (
               <div className="absolute inset-0 z-40 bg-black/30 flex items-end justify-center p-4" onClick={() => setEvOccurrenceSheetOpen(false)}>
                 <div onClick={(e) => e.stopPropagation()} className="w-full rounded-[26px] bg-white overflow-hidden shadow-2xl">
                   <div className="px-6 pt-5 pb-2">
-                    <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Occurrence</h3>
+                    <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.occurrence}</h3>
                   </div>
                   <div className="px-6">
                     {(
                       [
-                        { id: 'once', label: 'Une fois' },
-                        { id: 'monthly', label: 'Chaque mois' },
-                        { id: 'yearly', label: 'Chaque année' },
+                        { id: 'once', label: T.once },
+                        { id: 'monthly', label: T.monthly },
+                        { id: 'yearly', label: T.yearly },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -2153,7 +2233,7 @@ export function AlarmApp() {
                     onClick={() => setEvOccurrenceSheetOpen(false)}
                     className="w-full py-4 border-t border-neutral-100 text-center text-[15px] font-medium text-[#1a1a1a] active:bg-neutral-50"
                   >
-                    Annuler
+                    {T.cancel}
                   </button>
                 </div>
               </div>
@@ -2168,16 +2248,16 @@ export function AlarmApp() {
               <button
                 type="button"
                 onClick={closeSoundPicker}
-                aria-label="Retour"
+                aria-label={T.back}
                 className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
               >
                 <ArrowLeft className="w-5 h-5 stroke-[1.8]" />
               </button>
-              <h2 className="text-[18px] font-medium text-[#1a1a1a]">Sonnerie</h2>
+              <h2 className="text-[18px] font-medium text-[#1a1a1a]">{T.ringtone}</h2>
             </header>
 
             <div className="flex-1 overflow-y-auto px-5 pb-12">
-              <div className="pt-2 pb-2 text-[13px] text-[#9e9e9e]">Vos sons</div>
+              <div className="pt-2 pb-2 text-[13px] text-[#9e9e9e]">{T.yourSounds}</div>
               <div>
                 {customTones.map((c) => {
                   const selected = activePickerTone === c.id;
@@ -2199,13 +2279,13 @@ export function AlarmApp() {
                 })}
 
                 <label className="cursor-pointer w-full py-4 flex items-center justify-between text-left active:bg-neutral-50 transition">
-                  <span className="text-[16px] text-[#1a1a1a]">Ajouter</span>
+                  <span className="text-[16px] text-[#1a1a1a]">{T.add}</span>
                   <Plus className="w-5 h-5 text-[#1a1a1a] stroke-[1.8]" />
                   <input type="file" accept="audio/*" className="hidden" onChange={(e) => void handleUploadCustomAudio(e)} />
                 </label>
               </div>
 
-              <div className="pt-5 pb-2 text-[13px] text-[#9e9e9e]">Sons de l’appareil</div>
+              <div className="pt-5 pb-2 text-[13px] text-[#9e9e9e]">{T.deviceSounds}</div>
               <div>
                 {deviceTones.map((t) => {
                   const selected = activePickerTone === t.id;
@@ -2246,10 +2326,10 @@ export function AlarmApp() {
 
             <div className="w-full max-w-xs space-y-3">
               <button onClick={snoozeRing} className="w-full py-4 rounded-2xl bg-neutral-100 font-medium text-sm text-[#1a1a1a]">
-                Répéter ({ringing.snoozeMin} min)
+                {T.snoozeAction(ringing.snoozeMin)}
               </button>
               <button onClick={stopRing} className="w-full py-4 rounded-2xl bg-[#1db954] text-white font-semibold text-base">
-                Arrêter
+                {T.stopAction}
               </button>
             </div>
           </div>
