@@ -133,7 +133,7 @@ jobs:
                   applyPureWhiteSystemBars();
                   loadDeviceAlarms();
                   if (this.bridge != null && this.bridge.getWebView() != null) {{
-                      this.bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
+                      this.bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_ALWAYS);
                       this.bridge.getWebView().addJavascriptInterface(new ReavaAlarmAudioBridge(), "ReavaAlarmAudio");
                   }}
               }}

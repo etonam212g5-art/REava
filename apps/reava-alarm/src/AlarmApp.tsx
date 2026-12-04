@@ -1096,6 +1096,39 @@ export function AlarmApp() {
   const activePickerTone =
     soundPickerTarget === 'alarm' ? formTone : soundPickerTarget === 'group' ? grpTone : evTone;
 
+  // Silky native-grade elastic overscroll (rubber-band spring at top & bottom of main list)
+  const mainRef = useRef<HTMLElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const [pullOffset, setPullOffset] = useState(0);
+  const [isReleasing, setIsReleasing] = useState(false);
+
+  const handleMainTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    touchStartYRef.current = e.touches[0].clientY;
+    setIsReleasing(false);
+  };
+
+  const handleMainTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const el = mainRef.current;
+    if (!el || touchStartYRef.current === null) return;
+    const dy = e.touches[0].clientY - touchStartYRef.current;
+    const atTop = el.scrollTop <= 1;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    if ((atTop && dy > 0) || (atBottom && dy < 0)) {
+      const damped = Math.sign(dy) * Math.min(68, (Math.abs(dy) * 0.44) / (1 + Math.abs(dy) / 240));
+      setPullOffset(damped);
+    } else if (pullOffset !== 0) {
+      setPullOffset(0);
+    }
+  };
+
+  const handleMainTouchEnd = () => {
+    touchStartYRef.current = null;
+    if (pullOffset !== 0) {
+      setIsReleasing(true);
+      setPullOffset(0);
+    }
+  };
+
   return (
     <div className="w-full h-full flex items-center justify-center bg-white sm:bg-[#f2f2f2]">
       <div className="w-full h-full sm:max-w-[418px] sm:max-h-[835px] sm:rounded-[26px] sm:border sm:border-neutral-200 bg-white text-[#1a1a1a] flex flex-col overflow-hidden sm:shadow-xl relative text-[97%]">
@@ -1111,8 +1144,22 @@ export function AlarmApp() {
           </button>
         </header>
 
-        {/* Main Content */}
-        <main className={`flex-1 overflow-y-auto px-5 bg-white ${tab === 'groups' ? 'pb-48' : 'pb-24'}`}>
+        {/* Main Content with silky elastic overscroll */}
+        <main
+          ref={mainRef}
+          onTouchStart={handleMainTouchStart}
+          onTouchMove={handleMainTouchMove}
+          onTouchEnd={handleMainTouchEnd}
+          onTouchCancel={handleMainTouchEnd}
+          className={`flex-1 overflow-y-auto px-5 bg-white ${tab === 'groups' ? 'pb-48' : 'pb-24'}`}
+        >
+          <div
+            style={{
+              transform: `translateY(${pullOffset}px)`,
+              transition: isReleasing ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+              willChange: 'transform',
+            }}
+          >
           {tab === 'alarms' && (
             <div className="divide-y divide-neutral-100">
               {alarms.map((a) => (
@@ -1295,6 +1342,7 @@ export function AlarmApp() {
               </div>
             </div>
           )}
+          </div>
         </main>
 
         {/* Soft Neutral 3-Tab Bottom Bar */}
