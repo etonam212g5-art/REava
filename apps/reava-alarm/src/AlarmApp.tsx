@@ -395,6 +395,50 @@ function formatRecurrenceLabel(r: EventRecurrence): string {
   return 'Une fois';
 }
 
+const MONTH_FULL_FR = [
+  'JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN',
+  'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE',
+];
+const MONTH_SHORT_FR = ['JAN', 'FÉV', 'MAR', 'AVR', 'MAI', 'JUI', 'JUL', 'AOÛ', 'SEP', 'OCT', 'NOV', 'DÉC'];
+
+function getNextEventMeta(ev: EventAlarm, refNow: Date): {
+  nextDate: Date;
+  dayNum: number;
+  monthShort: string;
+  monthHeader: string;
+  imminentLabel: 'Aujourd’hui' | 'Demain' | null;
+} {
+  const parts = ev.date.split('-').map(Number);
+  const ey = parts[0] || refNow.getFullYear();
+  const em = (parts[1] || (refNow.getMonth() + 1)) - 1;
+  const ed = parts[2] || refNow.getDate();
+  const [hh, mm] = (ev.time || '09:00').split(':').map(Number);
+  const todayStart = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate());
+
+  let next = new Date(ey, em, ed, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm);
+  if (ev.recurrence === 'monthly') {
+    const c0 = new Date(refNow.getFullYear(), refNow.getMonth(), ed, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm);
+    const c0Day = new Date(c0.getFullYear(), c0.getMonth(), c0.getDate());
+    next = c0Day >= todayStart ? c0 : new Date(refNow.getFullYear(), refNow.getMonth() + 1, ed, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm);
+  } else if (ev.recurrence === 'yearly') {
+    const c0 = new Date(refNow.getFullYear(), em, ed, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm);
+    const c0Day = new Date(c0.getFullYear(), c0.getMonth(), c0.getDate());
+    next = c0Day >= todayStart ? c0 : new Date(refNow.getFullYear() + 1, em, ed, isNaN(hh) ? 9 : hh, isNaN(mm) ? 0 : mm);
+  }
+
+  const nextStart = new Date(next.getFullYear(), next.getMonth(), next.getDate());
+  const diffDays = Math.round((nextStart.getTime() - todayStart.getTime()) / 86400000);
+  const imminentLabel = diffDays === 0 ? 'Aujourd’hui' : diffDays === 1 ? 'Demain' : null;
+  const mIdx = next.getMonth();
+  return {
+    nextDate: next,
+    dayNum: next.getDate(),
+    monthShort: MONTH_SHORT_FR[mIdx] || 'DÉC',
+    monthHeader: MONTH_FULL_FR[mIdx] || 'DÉCEMBRE',
+    imminentLabel,
+  };
+}
+
 function formatEventDate(dateStr: string, recurrence: EventRecurrence): string {
   const parts = dateStr.split('-');
   if (parts.length !== 3) return dateStr;
@@ -535,8 +579,9 @@ export function AlarmApp() {
   const [grpDays, setGrpDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [grpIntervalSheetOpen, setGrpIntervalSheetOpen] = useState(false);
 
-  // Create / Edit Event Alarm full-screen
+  // Create / Edit Event Alarm full-screen + Note preview card
   const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [notePreviewEvent, setNotePreviewEvent] = useState<EventAlarm | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evSlots, setEvSlots] = useState<EventDateSlot[]>([{ date: new Date().toISOString().slice(0, 10), time: '09:00' }]);
@@ -548,7 +593,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.4.1');
+    initTelemetry('reava-alarm', '1.6');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -887,7 +932,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.4.1', 'alarm_created');
+      trackEvent('reava-alarm', '1.6', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -965,7 +1010,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || 'Groupe', tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.4.1', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '1.6', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1081,7 +1126,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.4.1', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '1.6', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
@@ -1132,16 +1177,9 @@ export function AlarmApp() {
   return (
     <div className="w-full h-full flex items-center justify-center bg-white sm:bg-[#f2f2f2]">
       <div className="w-full h-full sm:max-w-[418px] sm:max-h-[835px] sm:rounded-[26px] sm:border sm:border-neutral-200 bg-white text-[#1a1a1a] flex flex-col overflow-hidden sm:shadow-xl relative text-[97%]">
-        {/* Compact REava Header ONLY */}
+        {/* Ultra-clean REava Header (+ moved to thumb-friendly white floating circle at bottom-right) */}
         <header className="px-5 pt-3.5 pb-2.5 bg-white border-b border-neutral-100 flex items-center justify-between shrink-0">
           <ReavaLogo size={24} subtitle="Alarme" />
-          <button
-            onClick={() => (tab === 'alarms' ? openNewAlarm(false) : tab === 'groups' ? openNewGroup() : openNewEvent())}
-            aria-label="Ajouter"
-            className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a] transition"
-          >
-            <Plus className="w-5 h-5 stroke-[1.8]" />
-          </button>
         </header>
 
         {/* Main Content with silky elastic overscroll */}
@@ -1151,7 +1189,7 @@ export function AlarmApp() {
           onTouchMove={handleMainTouchMove}
           onTouchEnd={handleMainTouchEnd}
           onTouchCancel={handleMainTouchEnd}
-          className={`flex-1 overflow-y-auto px-5 bg-white ${tab === 'groups' ? 'pb-48' : 'pb-24'}`}
+          className={`flex-1 overflow-y-auto px-5 bg-white ${tab === 'groups' ? 'pb-48' : 'pb-32'}`}
         >
           <div
             style={{
@@ -1201,15 +1239,12 @@ export function AlarmApp() {
                   <div
                     key={grp.id}
                     onClick={() => openEditGroup(grp)}
-                    className="py-4 space-y-2 cursor-pointer active:bg-neutral-50 transition"
+                    className="py-4 space-y-2.5 cursor-pointer active:bg-neutral-50 transition"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className={`text-[17px] font-medium truncate ${grp.enabled ? 'text-[#1a1a1a]' : 'text-[#8e8e93]'}`}>
                           {grp.name}
-                        </div>
-                        <div className="text-[11.5px] text-[#9e9e9e] mt-0.5">
-                          {grpAlarms.length} {grpAlarms.length > 1 ? 'alarmes' : 'alarme'}
                         </div>
                       </div>
 
@@ -1227,7 +1262,7 @@ export function AlarmApp() {
                     </div>
 
                     {grpAlarms.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {grpAlarms.map((ga) => (
                           <button
                             key={ga.id}
@@ -1235,7 +1270,7 @@ export function AlarmApp() {
                               e.stopPropagation();
                               openEditAlarm(ga, false);
                             }}
-                            className={`px-2 py-0.5 rounded-md text-[11.5px] reava-tabular border ${
+                            className={`px-2.5 py-0.5 rounded-md text-[12px] reava-tabular border ${
                               ga.enabled
                                 ? 'bg-[#f4fbf6] border-[#cdeed8] text-[#1a1a1a]'
                                 : 'bg-neutral-50 border-neutral-200 text-[#9e9e9e]'
@@ -1252,98 +1287,206 @@ export function AlarmApp() {
             </div>
           )}
 
-          {tab === 'events' && (
-            <div className="space-y-6 pt-3">
-              {/* Cycles : +10% taille, serif majestueuse pro, toujours en gras/noir, juste Mensuel / Annuel propre */}
-              <div className="space-y-1.5">
-                <div className="text-[12.5px] font-serif font-bold uppercase tracking-[0.12em] text-[#525252]">
-                  Cycles
-                </div>
-                <div className="divide-y divide-neutral-100">
-                  {cycles.map((cyc) => (
-                    <div key={cyc.id} className="py-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[17px] font-serif font-bold tracking-[0.015em] text-[#1a1a1a] leading-snug">
-                          {cyc.name}
-                        </div>
-                        <div className="text-[13px] font-serif font-semibold text-[#4a4a4a] mt-0.5">
-                          {cyc.recurrence === 'monthly' ? 'Mensuel' : 'Annuel'}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => toggleCycle(cyc.id)}
-                        aria-label={`Activer ${cyc.name}`}
-                        className={`shrink-0 w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
-                          cyc.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
-                        }`}
+          {tab === 'events' && (() => {
+            const enriched = events
+              .map((ev) => ({ ev, meta: getNextEventMeta(ev, now) }))
+              .sort((a, b) => a.meta.nextDate.getTime() - b.meta.nextDate.getTime());
+
+            const groupedByMonth: { month: string; items: typeof enriched }[] = [];
+            enriched.forEach((entry) => {
+              const last = groupedByMonth[groupedByMonth.length - 1];
+              if (last && last.month === entry.meta.monthHeader) {
+                last.items.push(entry);
+              } else {
+                groupedByMonth.push({ month: entry.meta.monthHeader, items: [entry] });
+              }
+            });
+
+            return (
+              <div className="space-y-5 pt-3">
+                {/* Compact 1-row serif CYCLES pills (always bold & dark) */}
+                <div className="space-y-2 pb-3 border-b border-neutral-100">
+                  <div className="text-[11.5px] font-serif font-bold uppercase tracking-[0.12em] text-[#525252]">
+                    Cycles
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {cycles.map((cyc) => (
+                      <div
+                        key={cyc.id}
+                        className="px-3.5 py-2.5 rounded-full border border-neutral-200 bg-[#fafafa] flex items-center justify-between gap-2"
                       >
-                        <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Dates enregistrées : +8% taille, date alignée juste en bas du titre */}
-              <div className="space-y-1.5">
-                <div className="text-[12px] font-semibold uppercase tracking-wider text-[#9e9e9e]">
-                  Dates enregistrées
-                </div>
-                <div className="divide-y divide-neutral-100">
-                  {events.map((ev) => (
-                    <div
-                      key={ev.id}
-                      onClick={() => openEditEvent(ev)}
-                      className="py-4 flex items-start justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
-                    >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <span className={`text-[26px] font-light leading-none pt-0.5 shrink-0 reava-tabular ${ev.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
-                          {ev.time}
+                        <span className="text-[14.5px] font-serif font-bold text-[#1a1a1a] truncate">
+                          {cyc.recurrence === 'monthly' ? 'Mensuel' : 'Annuel'}
                         </span>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className={`text-[15.5px] font-medium leading-snug truncate ${ev.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
-                            {ev.title}
-                          </div>
-                          <div className="text-[12.5px] text-[#8e8e93] leading-snug">
-                            {formatEventDate(ev.date, ev.recurrence)}
-                          </div>
-                          {ev.extraSlots && ev.extraSlots.length > 0 && (
-                            <div className="space-y-0.5 pt-0.5">
-                              {ev.extraSlots.map((slot, idx) => (
-                                <div key={idx} className="text-[12px] text-[#9e9e9e] reava-tabular">
-                                  {formatEventDate(slot.date, ev.recurrence)} · {slot.time}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          {ev.notes && (
-                            <div className="flex items-start gap-1.5 text-[12.5px] text-[#737373] line-clamp-2 pt-0.5">
-                              <FileText className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#a3a3a3]" />
-                              <span>{ev.notes}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 pt-1" onClick={(e) => e.stopPropagation()}>
                         <button
-                          onClick={() => setEvents((prev) => prev.map((it) => (it.id === ev.id ? { ...it, enabled: !it.enabled } : it)))}
-                          aria-label="Activer ou désactiver"
-                          className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
-                            ev.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
+                          onClick={() => toggleCycle(cyc.id)}
+                          aria-label={`Activer ${cyc.name}`}
+                          className={`shrink-0 w-[40px] h-[23px] rounded-full p-[2.5px] transition flex items-center ${
+                            cyc.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
                           }`}
                         >
-                          <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
+                          <span className="w-[18px] h-[18px] rounded-full bg-white shadow-sm" />
                         </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Synthesized Events grouped by month: calm neutral date tile + 2 crisp lines + tap tile/note to preview note */}
+                <div className="space-y-5">
+                  {groupedByMonth.map((sec) => (
+                    <div key={sec.month} className="space-y-1">
+                      <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#9e9e9e] pb-1">
+                        {sec.month}
+                      </div>
+                      <div className="divide-y divide-neutral-100">
+                        {sec.items.map(({ ev, meta }) => (
+                          <div
+                            key={ev.id}
+                            onClick={() => openEditEvent(ev)}
+                            className="py-3.5 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                              {/* Calm neutral calendar date tile (tap to preview note card!) */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setNotePreviewEvent(ev);
+                                }}
+                                aria-label="Voir les détails et la note"
+                                className="w-[48px] h-[48px] rounded-[13px] bg-[#f3f4f3] hover:bg-[#eaeeec] shrink-0 flex flex-col items-center justify-center transition"
+                              >
+                                <span className={`text-[19px] font-semibold leading-none reava-tabular ${ev.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
+                                  {meta.dayNum}
+                                </span>
+                                <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[#7a7a7a] mt-1">
+                                  {meta.monthShort}
+                                </span>
+                              </button>
+
+                              {/* 2 crisp lines */}
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`text-[15.5px] font-medium leading-snug truncate ${ev.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
+                                    {ev.title}
+                                  </span>
+                                  {meta.imminentLabel && (
+                                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#eefaf2] text-[#15803d] text-[10.5px] font-semibold">
+                                      {meta.imminentLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[12.5px] text-[#8e8e93] reava-tabular">
+                                  <span>{ev.time} · {formatRecurrenceLabel(ev.recurrence)}</span>
+                                  {ev.notes && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setNotePreviewEvent(ev);
+                                      }}
+                                      aria-label="Lire la note"
+                                      className="p-0.5 text-[#9e9e9e] hover:text-[#1db954] transition"
+                                    >
+                                      <FileText className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                onClick={() => setEvents((prev) => prev.map((it) => (it.id === ev.id ? { ...it, enabled: !it.enabled } : it)))}
+                                aria-label="Activer ou désactiver"
+                                className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
+                                  ev.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
+                                }`}
+                              >
+                                <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
           </div>
         </main>
+
+        {/* Pure-white circular floating "+" button at bottom-right (all 3 tabs, thumb zone, calm without extra green) */}
+        <button
+          type="button"
+          onClick={() => (tab === 'alarms' ? openNewAlarm(false) : tab === 'groups' ? openNewGroup() : openNewEvent())}
+          aria-label="Ajouter"
+          className="absolute right-5 bottom-[74px] z-20 w-[52px] h-[52px] rounded-full bg-white border border-neutral-200/90 text-[#1a1a1a] shadow-[0_8px_24px_rgba(0,0,0,0.12)] flex items-center justify-center active:scale-95 transition"
+        >
+          <Plus className="w-6 h-6 stroke-[1.9]" />
+        </button>
+
+        {/* Centered Note Preview Card (opens on single tap on date tile e.g. 5 DÉC or note icon) */}
+        {notePreviewEvent && (
+          <div
+            className="absolute inset-0 z-40 bg-black/30 flex items-center justify-center p-6"
+            onClick={() => setNotePreviewEvent(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[330px] rounded-[26px] bg-white p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#9e9e9e]">
+                    {formatEventDate(notePreviewEvent.date, notePreviewEvent.recurrence)} · {notePreviewEvent.time}
+                  </div>
+                  <h3 className="text-[18px] font-semibold text-[#1a1a1a] mt-1">
+                    {notePreviewEvent.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotePreviewEvent(null)}
+                  aria-label="Fermer"
+                  className="p-1 text-[#9e9e9e] hover:text-[#1a1a1a]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#f7f8f7] p-4 text-[13.5px] text-[#3a3a3a] leading-relaxed min-h-[72px]">
+                {notePreviewEvent.notes?.trim()
+                  ? notePreviewEvent.notes
+                  : 'Aucune note enregistrée pour cet événement.'}
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = notePreviewEvent;
+                    setNotePreviewEvent(null);
+                    openEditEvent(target);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-neutral-100 text-[#1a1a1a] text-[13.5px] font-medium"
+                >
+                  Modifier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotePreviewEvent(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#1a1a1a] text-white text-[13.5px] font-medium"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Soft Neutral 3-Tab Bottom Bar */}
         <nav className="absolute bottom-0 left-0 right-0 bg-[#f7f7f7] border-t border-neutral-200/80 px-4 py-1.5 pb-safe flex items-center justify-around">
