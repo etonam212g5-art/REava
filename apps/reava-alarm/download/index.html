@@ -360,16 +360,20 @@
   </main>
 
   <script>
-    // Silent page view + download click counter (PostHog EU Cloud)
+    // Silent page view + download click counter (PostHog EU Cloud + Supabase)
     (function () {
       var POSTHOG_KEY = "phc_zKkQfMgmNGwayDUU262Z3B2EUfoYZPXi5gZiatmLZbCP";
       var POSTHOG_HOST = "https://eu.i.posthog.com";
+      var SUPABASE_URL = "https://asbnzwnnvbxjqhgbexmz.supabase.co";
+      var SUPABASE_KEY = "sb_publishable_-q3F2429B-rXEGYTHUJoUA_N0vTlvkk";
       var did = localStorage.getItem("reava_install_id_v1");
       if (!did) {
         did = "web-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
         try { localStorage.setItem("reava_install_id_v1", did); } catch (e) {}
       }
-      function send(ev) {
+      var today = new Date().toISOString().slice(0, 10);
+      var platform = /Android/i.test(navigator.userAgent) ? "android-web" : /iPhone|iPad/i.test(navigator.userAgent) ? "ios-web" : "desktop-web";
+      function send(ev, sbApp) {
         try {
           fetch(POSTHOG_HOST + "/capture/", {
             method: "POST",
@@ -378,15 +382,34 @@
               api_key: POSTHOG_KEY,
               event: ev,
               distinct_id: did,
-              properties: { app: "reava-alarm", version: "1.4.1", page: "download" }
+              properties: { app: "reava-alarm", version: "1.4.2", page: "download", platform: platform }
+            }),
+            keepalive: true
+          });
+        } catch (e) {}
+        try {
+          fetch(SUPABASE_URL + "/rest/v1/app_pings", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": SUPABASE_KEY,
+              "Prefer": "return=minimal"
+            },
+            body: JSON.stringify({
+              install_id: did,
+              app: sbApp,
+              version: "1.4.2",
+              platform: platform,
+              lang: navigator.language || "fr",
+              ping_day: today
             }),
             keepalive: true
           });
         } catch (e) {}
       }
-      send("download_page_view");
+      send("download_page_view", "reava-alarm-visite");
       var btn = document.getElementById("download-btn");
-      if (btn) btn.addEventListener("click", function () { send("download_apk_click"); });
+      if (btn) btn.addEventListener("click", function () { send("download_apk_click", "reava-alarm-clic"); });
     })();
   </script>
 </body>
