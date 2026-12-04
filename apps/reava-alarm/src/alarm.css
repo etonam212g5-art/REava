@@ -9,3 +9,15 @@
   width: 0;
   height: 0;
 }
+
+/* Eliminate Android WebView / mobile rubber-band overscroll pull-up stretch */
+html, body, #root {
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+  touch-action: manipulation;
+}
+
+main, .overflow-y-auto {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}

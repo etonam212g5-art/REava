@@ -60,10 +60,13 @@ jobs:
               '<uses-permission android:name="android.permission.VIBRATE" />',
               '<uses-permission android:name="android.permission.WAKE_LOCK" />',
               '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
           ]
           inject = "\n    ".join(x for x in perms if x not in txt)
           txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
+          if "ReavaAlarmReceiver" not in txt:
+              txt = txt.replace("</application>", '        <receiver android:name=".ReavaAlarmReceiver" android:exported="false" />\n    </application>', 1)
           with open(p, "w", encoding="utf-8") as f:
               f.write(txt)
 
@@ -92,6 +95,10 @@ jobs:
               pkg_line = next(line for line in f if line.startswith("package "))
 
           java_body = '''
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
           import android.database.Cursor;
           import android.graphics.Color;
           import android.media.AudioAttributes;
@@ -100,6 +107,7 @@ jobs:
           import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.view.View;
           import android.view.Window;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
@@ -109,11 +117,14 @@ jobs:
           import org.json.JSONArray;
           import org.json.JSONObject;
           import java.util.HashMap;
+          import java.util.HashSet;
           import java.util.Map;
+          import java.util.Set;
 
           public class MainActivity extends BridgeActivity {{
               private MediaPlayer activePlayer = null;
               private final Map<String, Uri> alarmUriMap = new HashMap<>();
+              private final Set<Integer> scheduledCodes = new HashSet<>();
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {{
@@ -122,6 +133,7 @@ jobs:
                   applyPureWhiteSystemBars();
                   loadDeviceAlarms();
                   if (this.bridge != null && this.bridge.getWebView() != null) {{
+                      this.bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
                       this.bridge.getWebView().addJavascriptInterface(new ReavaAlarmAudioBridge(), "ReavaAlarmAudio");
                   }}
               }}
@@ -272,6 +284,51 @@ jobs:
                   @JavascriptInterface
                   public void stop() {{
                       stopActivePlayer();
+                      ReavaAlarmReceiver.stopRinging();
+                  }}
+
+                  @JavascriptInterface
+                  public void cancelAllAlarms() {{
+                      try {{
+                          AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                          if (am == null) return;
+                          for (int code = 1001; code <= 1060; code++) {{
+                              Intent i = new Intent(MainActivity.this, ReavaAlarmReceiver.class);
+                              PendingIntent pi = PendingIntent.getBroadcast(
+                                  MainActivity.this, code, i,
+                                  PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+                              );
+                              if (pi != null) {{
+                                  am.cancel(pi);
+                                  pi.cancel();
+                              }}
+                          }}
+                          scheduledCodes.clear();
+                      }} catch (Exception ignored) {{}}
+                  }}
+
+                  @JavascriptInterface
+                  public void scheduleAlarm(int reqCode, long triggerAtMillis, String title, String tone, boolean vibrate) {{
+                      try {{
+                          AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                          if (am == null) return;
+                          Intent i = new Intent(MainActivity.this, ReavaAlarmReceiver.class);
+                          i.putExtra("title", title);
+                          i.putExtra("tone", tone);
+                          i.putExtra("vibrate", vibrate);
+                          PendingIntent pi = PendingIntent.getBroadcast(
+                              MainActivity.this, reqCode, i,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                          );
+                          Intent showIntent = new Intent(MainActivity.this, MainActivity.class);
+                          PendingIntent showPi = PendingIntent.getActivity(
+                              MainActivity.this, 0, showIntent,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                          );
+                          AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAtMillis, showPi);
+                          am.setAlarmClock(info, pi);
+                          scheduledCodes.add(reqCode);
+                      }} catch (Exception ignored) {{}}
                   }}
               }}
           }}
@@ -279,7 +336,85 @@ jobs:
           import textwrap
           with open(main_path, "w", encoding="utf-8") as f:
               f.write(pkg_line.strip() + "\n\n" + textwrap.dedent(java_body).replace("{{", "{").replace("}}", "}").lstrip())
-          print("Injected white status bar + ReavaAlarmAudio native RingtoneManager bridge into", main_path)
+
+          recv_path = os.path.join(os.path.dirname(main_path), "ReavaAlarmReceiver.java")
+          recv_body = '''
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Vibrator;
+
+          public class ReavaAlarmReceiver extends BroadcastReceiver {{
+              private static MediaPlayer bgPlayer = null;
+
+              public static synchronized void stopRinging() {{
+                  if (bgPlayer != null) {{
+                      try {{ if (bgPlayer.isPlaying()) bgPlayer.stop(); }} catch (Exception ignored) {{}}
+                      try {{ bgPlayer.release(); }} catch (Exception ignored) {{}}
+                      bgPlayer = null;
+                  }}
+              }}
+
+              @Override
+              public void onReceive(Context context, Intent intent) {{
+                  stopRinging();
+                  String tone = intent.getStringExtra("tone");
+                  boolean vibrate = intent.getBooleanExtra("vibrate", true);
+                  Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                  try {{
+                      if (tone != null && !tone.trim().isEmpty() && !tone.toLowerCase().startsWith("par d")) {{
+                          RingtoneManager rm = new RingtoneManager(context);
+                          rm.setType(RingtoneManager.TYPE_ALARM);
+                          Cursor c = rm.getCursor();
+                          String key = tone.trim().toLowerCase();
+                          if (c != null) {{
+                              while (c.moveToNext()) {{
+                                  String t = c.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                  if (t != null && (t.trim().toLowerCase().equals(key) || t.trim().toLowerCase().contains(key))) {{
+                                      uri = rm.getRingtoneUri(c.getPosition());
+                                      break;
+                                  }}
+                              }}
+                          }}
+                      }}
+                      MediaPlayer mp = new MediaPlayer();
+                      mp.setAudioAttributes(
+                          new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build()
+                      );
+                      mp.setDataSource(context, uri);
+                      mp.setVolume(1.0f, 1.0f);
+                      mp.setLooping(true);
+                      mp.prepare();
+                      mp.start();
+                      bgPlayer = mp;
+                  }} catch (Exception ignored) {{}}
+
+                  if (vibrate) {{
+                      try {{
+                          Vibrator v = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                          if (v != null) v.vibrate(new long[]{{0, 400, 200, 400, 200, 400}}, -1);
+                      }} catch (Exception ignored) {{}}
+                  }}
+
+                  try {{
+                      Intent launch = new Intent(context, MainActivity.class);
+                      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                      context.startActivity(launch);
+                  }} catch (Exception ignored) {{}}
+              }}
+          }}
+          '''
+          with open(recv_path, "w", encoding="utf-8") as f:
+              f.write(pkg_line.strip() + "\n\n" + textwrap.dedent(recv_body).replace("{{", "{").replace("}}", "}").lstrip())
+          print("Injected white status bar + OVER_SCROLL_NEVER + AlarmManager native receiver into", main_path)
           PY
 
       - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)

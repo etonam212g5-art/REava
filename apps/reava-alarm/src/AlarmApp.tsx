@@ -81,6 +81,8 @@ interface NativeAlarmBridge {
   listAlarms?: () => string;
   play?: (titleOrDefault: string, maxPlays: number) => boolean;
   stop?: () => void;
+  scheduleAlarm?: (reqCode: number, triggerAtMillis: number, title: string, tone: string, vibrate: boolean) => void;
+  cancelAllAlarms?: () => void;
 }
 
 function getNativeBridge(): NativeAlarmBridge | null {
@@ -611,9 +613,63 @@ export function AlarmApp() {
     }
   };
 
-  // Live trigger check for daily alarms + date/multi-slot events
+  // Sync upcoming alarms + events to native Android AlarmManager (works even when screen is locked!)
   useEffect(() => {
-    const id = setInterval(() => {
+    const bridge = getNativeBridge();
+    if (!bridge?.scheduleAlarm || !bridge?.cancelAllAlarms) return;
+    try {
+      bridge.cancelAllAlarms();
+      const nowDate = new Date();
+      let code = 1001;
+
+      // Schedule next occurrence for each enabled daily alarm
+      alarms.forEach((a) => {
+        if (!a.enabled) return;
+        const [hh, mm] = a.time.split(':').map(Number);
+        if (isNaN(hh) || isNaN(mm)) return;
+        for (let addDay = 0; addDay <= 7; addDay++) {
+          const cand = new Date(nowDate);
+          cand.setDate(nowDate.getDate() + addDay);
+          cand.setHours(hh, mm, 0, 0);
+          if (cand.getTime() <= nowDate.getTime() + 1000) continue;
+          const dayIdx = (cand.getDay() + 6) % 7;
+          if (a.days.length === 0 || a.days.includes(dayIdx)) {
+            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || 'Alarme', getToneLabel(a.tone), a.vibrate !== false);
+            break;
+          }
+        }
+      });
+
+      // Schedule next occurrence for each enabled event alarm
+      events.forEach((ev) => {
+        if (!ev.enabled) return;
+        const slots: EventDateSlot[] = [{ date: ev.date, time: ev.time }, ...(ev.extraSlots || [])];
+        slots.forEach((slot) => {
+          const [ey, em, ed] = slot.date.split('-').map(Number);
+          const [hh, mm] = slot.time.split(':').map(Number);
+          if (isNaN(ey) || isNaN(em) || isNaN(ed) || isNaN(hh) || isNaN(mm)) return;
+          let target: Date | null = null;
+          if (ev.recurrence === 'once') {
+            const d = new Date(ey, em - 1, ed, hh, mm, 0, 0);
+            if (d.getTime() > nowDate.getTime() + 1000) target = d;
+          } else if (ev.recurrence === 'monthly') {
+            const d0 = new Date(nowDate.getFullYear(), nowDate.getMonth(), ed, hh, mm, 0, 0);
+            target = d0.getTime() > nowDate.getTime() + 1000 ? d0 : new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, ed, hh, mm, 0, 0);
+          } else if (ev.recurrence === 'yearly') {
+            const d0 = new Date(nowDate.getFullYear(), em - 1, ed, hh, mm, 0, 0);
+            target = d0.getTime() > nowDate.getTime() + 1000 ? d0 : new Date(nowDate.getFullYear() + 1, em - 1, ed, hh, mm, 0, 0);
+          }
+          if (target) {
+            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true);
+          }
+        });
+      });
+    } catch { /* ignore */ }
+  }, [alarms, events, deviceTones, customTones]);
+
+  // Live trigger check (500ms interval, NEVER depends on getSeconds() === 0 so alarms NEVER skip!)
+  useEffect(() => {
+    const checkNow = () => {
       const d = new Date();
       setNow(d);
       const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -621,7 +677,7 @@ export function AlarmApp() {
       const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const key = `${ymd}-${hhmm}`;
 
-      if (d.getSeconds() === 0 && lastTriggeredRef.current !== key) {
+      if (lastTriggeredRef.current !== key) {
         const matchAlarm = alarms.find((a) => a.enabled && a.time === hhmm && (a.days.length === 0 || a.days.includes(dayIdx)));
         if (matchAlarm) {
           lastTriggeredRef.current = key;
@@ -656,7 +712,8 @@ export function AlarmApp() {
           void triggerRing({ time: hhmm, title: matchEv.title, notes: matchEv.notes, tone: matchEv.tone, snoozeMin: 10, vibrate: true });
         }
       }
-    }, 1000);
+    };
+    const id = setInterval(checkNow, 500);
     return () => clearInterval(id);
   }, [alarms, events, customTones, toneManifest, deviceTones]);
 
