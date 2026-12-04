@@ -10,10 +10,10 @@ export interface TelemetryConfig {
 
 // Fill these once the free PostHog + Supabase projects are created
 export const REAVA_TELEMETRY_CONFIG: TelemetryConfig = {
-  posthogKey: '',
+  posthogKey: 'phc_zKkQfMgmNGwayDUU262Z3B2EUfoYZPXi5gZiatmLZbCP',
   posthogHost: 'https://eu.i.posthog.com',
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://asbnzwnnvbxjqhgbexmz.supabase.co',
+  supabaseAnonKey: 'sb_publishable_-q3F2429B-rXEGYTHUJoUA_N0vTlvkk',
 };
 
 const INSTALL_ID_KEY = 'reava_install_id_v1';
@@ -125,19 +125,23 @@ export function sendDailySupabasePing(app: string, version: string): void {
     ping_day: today,
   };
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    apikey: cfg.supabaseAnonKey,
+    Prefer: 'return=minimal',
+  };
+  if (!cfg.supabaseAnonKey.startsWith('sb_publishable_')) {
+    headers.Authorization = `Bearer ${cfg.supabaseAnonKey}`;
+  }
+
   fetch(`${cfg.supabaseUrl.replace(/\/$/, '')}/rest/v1/app_pings`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: cfg.supabaseAnonKey,
-      Authorization: `Bearer ${cfg.supabaseAnonKey}`,
-      Prefer: 'resolution=ignore-duplicates,return=minimal',
-    },
+    headers,
     body: JSON.stringify(payload),
     keepalive: true,
   })
     .then((res) => {
-      if (res.ok) {
+      if (res.ok || res.status === 409) {
         try { localStorage.setItem(key, today); } catch { /* ignore */ }
       }
     })

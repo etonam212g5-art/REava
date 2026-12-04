@@ -13,8 +13,10 @@ create table if not exists public.app_pings (
   unique (install_id, app, ping_day)
 );
 
--- Securite Row-Level Security : l'APK (cle anon) peut UNIQUEMENT inserer, jamais lire les donnees d'autres appareils
+-- Securite Row-Level Security : l'APK (cle publishable/anon) peut UNIQUEMENT inserer, jamais lire les donnees d'autres appareils
 alter table public.app_pings enable row level security;
+grant insert on public.app_pings to anon;
+grant usage, select on sequence public.app_pings_id_seq to anon;
 
 create policy "allow_anon_insert_pings"
   on public.app_pings

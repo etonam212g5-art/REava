@@ -302,20 +302,20 @@
             <a
               id="download-btn"
               class="btn-download"
-              href="https://github.com/etonam212g5-art/REava/releases/download/alarm-v1.4.1/REava-Alarme.apk"
+              href="https://github.com/etonam212g5-art/REava/releases/download/alarm-v1.4.2/REava-Alarme.apk"
               download="REava-Alarme.apk"
             >
               Télécharger gratuitement (3,69 Mo)
             </a>
             <div class="qr-box">
               <img
-                src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=https%3A%2F%2Fgithub.com%2Fetonam212g5-art%2FREava%2Freleases%2Fdownload%2Falarm-v1.4.1%2FREava-Alarme.apk"
+                src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=https%3A%2F%2Fgithub.com%2Fetonam212g5-art%2FREava%2Freleases%2Fdownload%2Falarm-v1.4.2%2FREava-Alarme.apk"
                 alt="QR code de téléchargement REava Alarme"
               />
               <span>Scanner sur mobile</span>
             </div>
           </div>
-          <p class="meta-note">Android · v1.4.1 · Gratuit et sans publicité</p>
+          <p class="meta-note">Android · v1.4.2 · Gratuit et sans publicité</p>
         </div>
       </div>
 
@@ -360,27 +360,33 @@
   </main>
 
   <script>
-    // Silent download click counter (activated automatically once PostHog/Supabase keys are configured)
+    // Silent page view + download click counter (PostHog EU Cloud)
     (function () {
-      var POSTHOG_KEY = "";
+      var POSTHOG_KEY = "phc_zKkQfMgmNGwayDUU262Z3B2EUfoYZPXi5gZiatmLZbCP";
       var POSTHOG_HOST = "https://eu.i.posthog.com";
-      var btn = document.getElementById("download-btn");
-      if (!btn || !POSTHOG_KEY) return;
-      btn.addEventListener("click", function () {
+      var did = localStorage.getItem("reava_install_id_v1");
+      if (!did) {
+        did = "web-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
+        try { localStorage.setItem("reava_install_id_v1", did); } catch (e) {}
+      }
+      function send(ev) {
         try {
           fetch(POSTHOG_HOST + "/capture/", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               api_key: POSTHOG_KEY,
-              event: "download_apk_click",
-              distinct_id: "web-" + (localStorage.getItem("reava_install_id_v1") || Math.random().toString(36).slice(2)),
-              properties: { app: "reava-alarm", version: "1.4.1" }
+              event: ev,
+              distinct_id: did,
+              properties: { app: "reava-alarm", version: "1.4.1", page: "download" }
             }),
             keepalive: true
           });
         } catch (e) {}
-      });
+      }
+      send("download_page_view");
+      var btn = document.getElementById("download-btn");
+      if (btn) btn.addEventListener("click", function () { send("download_apk_click"); });
     })();
   </script>
 </body>
