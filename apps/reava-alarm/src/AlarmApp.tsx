@@ -3,7 +3,7 @@ import {
   AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText
 } from 'lucide-react';
 import { ReavaLogo, dbGet, dbSet, initTelemetry, trackEvent } from '@reava/core';
-import { T, DAY_LABELS, DAY_SHORT, MONTH_FULL, MONTH_SHORT, MONTH_DATE } from './i18n';
+import { T, IS_12H, DAY_LABELS, DAY_SHORT, MONTH_FULL, MONTH_SHORT, MONTH_DATE, formatDisplayTime, formatInlineTime } from './i18n';
 
 type BuiltinToneId =
   | 'silent'
@@ -78,13 +78,24 @@ interface EventCycle {
   enabled: boolean;
 }
 
+type AlarmSourceType = 'alarm' | 'group' | 'event';
+
 interface NativeAlarmBridge {
   listAlarms?: () => string;
   play?: (titleOrDefault: string, maxPlays: number) => boolean;
   stop?: () => void;
-  scheduleAlarm?: (reqCode: number, triggerAtMillis: number, title: string, tone: string, vibrate: boolean, snoozeMin?: number, notes?: string) => void;
+  scheduleAlarm?: (
+    reqCode: number,
+    triggerAtMillis: number,
+    title: string,
+    tone: string,
+    vibrate: boolean,
+    snoozeMin?: number,
+    notes?: string,
+    sourceType?: AlarmSourceType
+  ) => void;
   cancelAllAlarms?: () => void;
-  showRingingNotification?: (timeStr: string, title: string, snoozeMin: number, notes: string) => void;
+  showRingingNotification?: (timeStr: string, title: string, snoozeMin: number, notes: string, sourceType?: AlarmSourceType) => void;
   dismissRingingNotification?: () => void;
   isNativeRinging?: () => boolean;
 }
@@ -198,22 +209,49 @@ function getUiAudioCtx(): AudioContext | null {
   return uiAudioCtx;
 }
 
+let gearNoiseBuffer: AudioBuffer | null = null;
 function playWheelTick() {
   try {
     const ctx = getUiAudioCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
+
+    // 1. Short crisp mechanical gear-tooth noise impulse (5ms bandpass click)
+    if (!gearNoiseBuffer || gearNoiseBuffer.sampleRate !== ctx.sampleRate) {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * 0.006));
+      gearNoiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = gearNoiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, 2.2);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = gearNoiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2700, now);
+    filter.Q.setValueAtTime(3.2, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.22, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.006);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2. Subtle metallic/ratchet tooth resonance (7ms)
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1150, now);
-    osc.frequency.exponentialRampToValueAtTime(420, now + 0.016);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.018);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    const oGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1950, now);
+    osc.frequency.exponentialRampToValueAtTime(820, now + 0.007);
+    oGain.gain.setValueAtTime(0.045, now);
+    oGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.008);
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.02);
+    osc.stop(now + 0.009);
   } catch { /* ignore */ }
 }
 
@@ -457,74 +495,240 @@ function formatEventDate(dateStr: string, recurrence: EventRecurrence): string {
   return `${day} ${mLabel} ${parts[0]}`;
 }
 
-/* Native-style 5-row vertical wheel column with subtle scroll tick sound in both directions */
+/* Native-grade mechanical wheel column with inertia/momentum physics & realistic gear-tooth click */
 function TimeWheelColumn({
   value,
   max,
   onChange,
+  labels,
+  wrapMode = true,
 }: {
   value: number;
   max: number;
   onChange: (next: number) => void;
+  labels?: string[];
+  wrapMode?: boolean;
 }) {
-  const touchStartY = useRef<number | null>(null);
-  const wrap = (n: number) => ((n % max) + max) % max;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const offsets = [-2, -1, 0, 1, 2];
+  const valRef = useRef(value);
+  valRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const stepTo = (next: number) => {
-    const w = wrap(next);
-    if (w !== value) {
-      playWheelTick();
-      onChange(w);
+  const lastYRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number>(0);
+  const accumPxRef = useRef<number>(0);
+  const velocityRef = useRef<number>(0); // px per ms
+  const rafRef = useRef<number | null>(null);
+
+  const STEP_PX = 28;
+  const clampOrWrap = (n: number) => (wrapMode ? ((n % max) + max) % max : Math.max(0, Math.min(max - 1, n)));
+  const formatItem = (n: number) => (labels ? labels[n] ?? '' : String(n).padStart(2, '0'));
+
+  const stopInertia = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
   };
 
+  useEffect(() => () => stopInertia(), []);
+
+  const stepBy = (deltaSteps: number) => {
+    if (deltaSteps === 0) return;
+    const next = clampOrWrap(valRef.current + deltaSteps);
+    if (next !== valRef.current) {
+      valRef.current = next;
+      playWheelTick();
+      onChangeRef.current(next);
+    }
+  };
+
+  const startInertia = (initialVelPxPerMs: number) => {
+    stopInertia();
+    // Cap velocity cleanly so fast flicks feel smooth and controlled
+    const maxVel = 1.45;
+    let vel = Math.max(-maxVel, Math.min(maxVel, initialVelPxPerMs));
+    if (Math.abs(vel) < 0.14) return;
+    let prevTs = performance.now();
+    let carry = 0;
+
+    const tick = (ts: number) => {
+      const dt = Math.min(34, Math.max(4, ts - prevTs));
+      prevTs = ts;
+      carry += vel * dt;
+      while (Math.abs(carry) >= STEP_PX) {
+        const dir = carry < 0 ? 1 : -1;
+        stepBy(dir);
+        carry -= Math.sign(carry) * STEP_PX;
+      }
+      vel *= Math.pow(0.915, dt / 16);
+      if (Math.abs(vel) > 0.045) {
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        rafRef.current = null;
+      }
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const offsets = max <= 2 ? [-1, 0, 1] : [-2, -1, 0, 1, 2];
+
   return (
     <div
-      className="flex flex-col items-center select-none w-24 py-2 touch-none"
+      className="flex flex-col items-center justify-center select-none w-20 py-2 touch-none"
       onWheel={(e) => {
         e.preventDefault();
-        stepTo(value + (e.deltaY > 0 ? 1 : -1));
+        stopInertia();
+        stepBy(e.deltaY > 0 ? 1 : -1);
       }}
       onTouchStart={(e) => {
-        touchStartY.current = e.touches[0].clientY;
+        stopInertia();
+        lastYRef.current = e.touches[0].clientY;
+        lastTimeRef.current = performance.now();
+        accumPxRef.current = 0;
+        velocityRef.current = 0;
       }}
       onTouchMove={(e) => {
-        if (touchStartY.current === null) return;
-        const dy = e.touches[0].clientY - touchStartY.current;
-        if (Math.abs(dy) >= 24) {
-          stepTo(value + (dy < 0 ? 1 : -1));
-          touchStartY.current = e.touches[0].clientY;
+        if (lastYRef.current === null) return;
+        const y = e.touches[0].clientY;
+        const nowTs = performance.now();
+        const dy = y - lastYRef.current;
+        const dt = Math.max(1, nowTs - lastTimeRef.current);
+        // Smooth velocity estimate
+        velocityRef.current = velocityRef.current * 0.45 + (dy / dt) * 0.55;
+        accumPxRef.current += dy;
+        while (Math.abs(accumPxRef.current) >= STEP_PX) {
+          const dir = accumPxRef.current < 0 ? 1 : -1;
+          stepBy(dir);
+          accumPxRef.current -= Math.sign(accumPxRef.current) * STEP_PX;
         }
+        lastYRef.current = y;
+        lastTimeRef.current = nowTs;
       }}
       onTouchEnd={() => {
-        touchStartY.current = null;
+        lastYRef.current = null;
+        if (wrapMode && Math.abs(velocityRef.current) > 0.16) {
+          startInertia(velocityRef.current);
+        }
       }}
     >
       {offsets.map((off) => {
-        const num = wrap(value + off);
+        const raw = value + off;
+        const valid = wrapMode || (raw >= 0 && raw < max);
+        const num = valid ? clampOrWrap(raw) : -1;
         const isCenter = off === 0;
         const isNear = Math.abs(off) === 1;
         return (
           <button
             type="button"
             key={off}
-            onClick={() => stepTo(num)}
+            disabled={!valid}
+            onClick={() => {
+              stopInertia();
+              if (valid && off !== 0) stepBy(off);
+            }}
             className={`w-full text-center reava-tabular transition leading-none ${
-              isCenter
-                ? 'text-[34px] font-normal text-[#1a1a1a] py-2.5'
-                : isNear
-                  ? 'text-[20px] font-normal text-[#9e9e9e] py-2'
-                  : 'text-[17px] font-normal text-[#c2c2c2] py-1.5'
+              !valid
+                ? 'opacity-0 pointer-events-none py-2 text-[20px]'
+                : isCenter
+                  ? 'text-[34px] font-normal text-[#1a1a1a] py-2.5'
+                  : isNear
+                    ? 'text-[20px] font-normal text-[#9e9e9e] py-2'
+                    : 'text-[17px] font-normal text-[#c2c2c2] py-1.5'
             }`}
           >
-            {pad(num)}
+            {valid ? formatItem(num) : '00'}
           </button>
         );
       })}
     </div>
   );
+}
+
+/* Autonomous Fluid Orbital Spheres Canvas (inspired by REava-Lab Horloge Vivante — 3 themes by tab) */
+function KineticClockCanvas({ theme }: { theme: AlarmSourceType }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let raf = 0;
+    const start = performance.now();
+    const orbs = [
+      { ax: 0.28, ay: 0.22, fx: 0.37, fy: 0.51, px: 0.2, py: 1.1, r: 92, alpha: 0.22 },
+      { ax: 0.34, ay: 0.28, fx: 0.29, fy: 0.43, px: 2.1, py: 0.4, r: 120, alpha: 0.16 },
+      { ax: 0.24, ay: 0.32, fx: 0.53, fy: 0.31, px: 4.0, py: 2.6, r: 74, alpha: 0.24 },
+      { ax: 0.36, ay: 0.20, fx: 0.41, fy: 0.27, px: 1.4, py: 3.9, r: 56, alpha: 0.26 },
+      { ax: 0.20, ay: 0.26, fx: 0.61, fy: 0.47, px: 5.2, py: 1.7, r: 44, alpha: 0.20 },
+    ];
+
+    const render = (nowTs: number) => {
+      const t = (nowTs - start) / 1000;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = canvas.clientWidth || 360;
+      const h = canvas.clientHeight || 640;
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bg = theme === 'event' ? '#081811' : theme === 'group' ? '#eefbf3' : '#ffffff';
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const cx = w * 0.5;
+      const cy = h * 0.42;
+      const pulse = 1 + 0.045 * Math.sin(t * 2.2);
+
+      // Subtle concentric breathing halo
+      const halo = ctx.createRadialGradient(cx, cy, 18, cx, cy, Math.min(w, h) * 0.52 * pulse);
+      if (theme === 'event') {
+        halo.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
+        halo.addColorStop(1, 'rgba(8, 24, 17, 0)');
+      } else if (theme === 'group') {
+        halo.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
+        halo.addColorStop(1, 'rgba(238, 251, 243, 0)');
+      } else {
+        halo.addColorStop(0, 'rgba(29, 185, 84, 0.12)');
+        halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      }
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, w, h);
+
+      // Autonomous smoothly drifting orbs
+      orbs.forEach((o, idx) => {
+        const ox = cx + Math.sin(t * o.fx + o.px) * w * o.ax + Math.cos(t * 0.19 + idx) * 18;
+        const oy = cy + Math.cos(t * o.fy + o.py) * h * o.ay + Math.sin(t * 0.23 + idx) * 16;
+        const rr = o.r * (0.94 + 0.08 * Math.sin(t * 1.4 + idx));
+        const g = ctx.createRadialGradient(ox, oy, rr * 0.08, ox, oy, rr);
+        if (theme === 'event') {
+          g.addColorStop(0, idx % 2 === 0 ? `rgba(52, 211, 153, ${o.alpha + 0.12})` : `rgba(16, 185, 129, ${o.alpha + 0.1})`);
+          g.addColorStop(1, 'rgba(8, 24, 17, 0)');
+        } else if (theme === 'group') {
+          g.addColorStop(0, idx % 2 === 0 ? `rgba(16, 185, 129, ${o.alpha + 0.14})` : `rgba(5, 150, 105, ${o.alpha + 0.08})`);
+          g.addColorStop(1, 'rgba(238, 251, 243, 0)');
+        } else {
+          g.addColorStop(0, idx % 2 === 0 ? `rgba(29, 185, 84, ${o.alpha})` : `rgba(180, 195, 188, ${o.alpha + 0.06})`);
+          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(ox, oy, rr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      raf = requestAnimationFrame(render);
+    };
+
+    raf = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(raf);
+  }, [theme]);
+
+  return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;
 }
 
 export function AlarmApp() {
@@ -549,7 +753,15 @@ export function AlarmApp() {
   const [customTones, setCustomTones] = useState<CustomAudioTone[]>(savedInit?.customTones || []);
 
   // Ringing state
-  const [ringing, setRinging] = useState<{ time: string; title: string; notes?: string; tone: string; snoozeMin: number; vibrate?: boolean } | null>(null);
+  const [ringing, setRinging] = useState<{
+    time: string;
+    title: string;
+    notes?: string;
+    tone: string;
+    snoozeMin: number;
+    vibrate?: boolean;
+    sourceType: AlarmSourceType;
+  } | null>(null);
   const stopToneRef = useRef<(() => void) | null>(null);
   const lastTriggeredRef = useRef<string>('');
 
@@ -599,7 +811,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.7');
+    initTelemetry('reava-alarm', '1.8');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -685,7 +897,8 @@ export function AlarmApp() {
           if (cand.getTime() <= nowDate.getTime() + 1000) continue;
           const dayIdx = (cand.getDay() + 6) % 7;
           if (a.days.length === 0 || a.days.includes(dayIdx)) {
-            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getToneLabel(a.tone), a.vibrate !== false, a.snoozeMin || 10, '');
+            const src: AlarmSourceType = a.groupIds.length > 0 ? 'group' : 'alarm';
+            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getToneLabel(a.tone), a.vibrate !== false, a.snoozeMin || 10, '', src);
             break;
           }
         }
@@ -711,7 +924,7 @@ export function AlarmApp() {
             target = d0.getTime() > nowDate.getTime() + 1000 ? d0 : new Date(nowDate.getFullYear() + 1, em - 1, ed, hh, mm, 0, 0);
           }
           if (target) {
-            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true, 10, ev.notes || '');
+            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true, 10, ev.notes || '', 'event');
           }
         });
       });
@@ -738,6 +951,7 @@ export function AlarmApp() {
             tone: matchAlarm.tone,
             snoozeMin: matchAlarm.snoozeMin,
             vibrate: matchAlarm.vibrate,
+            sourceType: matchAlarm.groupIds.length > 0 ? 'group' : 'alarm',
           });
           if (matchAlarm.deleteAfterRing) {
             setAlarms((prev) => prev.filter((a) => a.id !== matchAlarm.id));
@@ -760,7 +974,7 @@ export function AlarmApp() {
         });
         if (matchEv) {
           lastTriggeredRef.current = key;
-          void triggerRing({ time: hhmm, title: matchEv.title, notes: matchEv.notes, tone: matchEv.tone, snoozeMin: 10, vibrate: true });
+          void triggerRing({ time: hhmm, title: matchEv.title, notes: matchEv.notes, tone: matchEv.tone, snoozeMin: 10, vibrate: true, sourceType: 'event' });
         }
       }
     };
@@ -768,14 +982,14 @@ export function AlarmApp() {
     return () => clearInterval(id);
   }, [alarms, events, customTones, toneManifest, deviceTones]);
 
-  const triggerRing = async (payload: { time: string; title: string; notes?: string; tone: string; snoozeMin: number; vibrate?: boolean }) => {
+  const triggerRing = async (payload: { time: string; title: string; notes?: string; tone: string; snoozeMin: number; vibrate?: boolean; sourceType: AlarmSourceType }) => {
     previewStopRef.current?.();
     previewStopRef.current = null;
     stopToneRef.current?.();
     setRinging(payload);
     const bridge = getNativeBridge();
     try {
-      bridge?.showRingingNotification?.(payload.time, payload.title, payload.snoozeMin, payload.notes || '');
+      bridge?.showRingingNotification?.(formatInlineTime(payload.time), payload.title, payload.snoozeMin, payload.notes || '', payload.sourceType);
     } catch { /* ignore */ }
     // Avoid playing double audio if native AlarmReceiver is already ringing on Android
     const alreadyNative = bridge?.isNativeRinging?.() === true;
@@ -1012,7 +1226,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.7', 'alarm_created');
+      trackEvent('reava-alarm', '1.8', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1090,7 +1304,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.7', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '1.8', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1206,7 +1420,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.7', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '1.8', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
@@ -1287,9 +1501,15 @@ export function AlarmApp() {
                   className="py-4 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
                 >
                   <div className="min-w-0">
-                    <div className={`text-[34px] font-light leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
-                      {a.time}
-                    </div>
+                    {(() => {
+                      const ft = formatDisplayTime(a.time);
+                      return (
+                        <div className={`flex items-baseline gap-1.5 leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
+                          <span className="text-[34px] font-light">{ft.main}</span>
+                          {ft.meridiem && <span className="text-[14px] font-medium tracking-wide">{ft.meridiem}</span>}
+                        </div>
+                      );
+                    })()}
                     <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
                       {formatSuccinctSubtitle(a.days, a.label)}
                     </div>
@@ -1356,7 +1576,7 @@ export function AlarmApp() {
                                 : 'bg-neutral-50 border-neutral-200 text-[#9e9e9e]'
                             }`}
                           >
-                            {ga.time}
+                            {formatInlineTime(ga.time)}
                           </button>
                         ))}
                       </div>
@@ -1458,7 +1678,7 @@ export function AlarmApp() {
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5 text-[12.5px] text-[#8e8e93] reava-tabular">
-                                  <span>{ev.time} · {formatRecurrenceLabel(ev.recurrence)}</span>
+                                  <span>{formatInlineTime(ev.time)} · {formatRecurrenceLabel(ev.recurrence)}</span>
                                   {ev.notes && (
                                     <button
                                       type="button"
@@ -1522,7 +1742,7 @@ export function AlarmApp() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#9e9e9e]">
-                    {formatEventDate(notePreviewEvent.date, notePreviewEvent.recurrence)} · {notePreviewEvent.time}
+                    {formatEventDate(notePreviewEvent.date, notePreviewEvent.recurrence)} · {formatInlineTime(notePreviewEvent.time)}
                   </div>
                   <h3 className="text-[18px] font-semibold text-[#1a1a1a] mt-1">
                     {notePreviewEvent.title}
@@ -1676,9 +1896,15 @@ export function AlarmApp() {
                         className="w-full py-3.5 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
                       >
                         <div className="min-w-0">
-                          <div className={`text-[28px] font-light leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
-                            {a.time}
-                          </div>
+                          {(() => {
+                            const ft = formatDisplayTime(a.time);
+                            return (
+                              <div className={`flex items-baseline gap-1 leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
+                                <span className="text-[28px] font-light">{ft.main}</span>
+                                {ft.meridiem && <span className="text-[12px] font-medium">{ft.meridiem}</span>}
+                              </div>
+                            );
+                          })()}
                           <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
                             {formatSuccinctSubtitle(a.days, a.label)}
                           </div>
@@ -1859,10 +2085,39 @@ export function AlarmApp() {
             </header>
 
             <div className="flex-1 overflow-y-auto px-5 pb-8">
-              {/* Vertical Wheel Time Picker with tick sound */}
-              <div className="flex items-center justify-center gap-8 py-4">
-                <TimeWheelColumn value={formHour} max={24} onChange={setFormHour} />
-                <TimeWheelColumn value={formMin} max={60} onChange={setFormMin} />
+              {/* Vertical Mechanical Wheel Time Picker (12h + AM/PM in English, 24h in French) */}
+              <div className="flex items-center justify-center gap-4 py-4">
+                {IS_12H ? (
+                  <>
+                    <TimeWheelColumn
+                      value={formHour % 12 === 0 ? 11 : (formHour % 12) - 1}
+                      max={12}
+                      labels={['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']}
+                      onChange={(idx12) => {
+                        const isPm = formHour >= 12;
+                        const h12 = idx12 + 1;
+                        const next24 = isPm ? (h12 === 12 ? 12 : h12 + 12) : (h12 === 12 ? 0 : h12);
+                        setFormHour(next24);
+                      }}
+                    />
+                    <TimeWheelColumn value={formMin} max={60} onChange={setFormMin} />
+                    <TimeWheelColumn
+                      value={formHour >= 12 ? 1 : 0}
+                      max={2}
+                      labels={['AM', 'PM']}
+                      wrapMode={false}
+                      onChange={(mer) => {
+                        const base = formHour % 12;
+                        setFormHour(mer === 1 ? base + 12 : base);
+                      }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TimeWheelColumn value={formHour} max={24} onChange={setFormHour} />
+                    <TimeWheelColumn value={formMin} max={60} onChange={setFormMin} />
+                  </>
+                )}
               </div>
 
               {/* Native Flat Rows */}
@@ -2310,30 +2565,78 @@ export function AlarmApp() {
           </div>
         )}
 
-        {/* Calm Fullscreen Ringing Overlay */}
-        {ringing && (
-          <div className="fixed inset-0 z-[60] bg-white text-[#1a1a1a] flex flex-col items-center justify-between p-8 py-16">
-            <div className="text-center space-y-2 max-w-xs">
-              <div className="w-16 h-16 mx-auto rounded-full bg-[#1db954]/15 flex items-center justify-center animate-pulse">
-                <Volume2 className="w-8 h-8 text-[#1db954]" />
-              </div>
-              <div className="text-6xl font-light pt-6 reava-tabular">{ringing.time}</div>
-              <div className="text-base font-medium text-neutral-700">{ringing.title}</div>
-              {ringing.notes && (
-                <p className="text-xs text-neutral-500 pt-2 leading-relaxed">{ringing.notes}</p>
-              )}
-            </div>
+        {/* Autonomous Kinetic Clock Ringing Overlay (3 themes: Tab 1 White, Tab 2 Emerald, Tab 3 Dark Emerald) */}
+        {ringing && (() => {
+          const isDark = ringing.sourceType === 'event';
+          const isEmerald = ringing.sourceType === 'group';
+          const ft = formatDisplayTime(ringing.time);
+          return (
+            <div
+              className={`fixed inset-0 z-[60] flex flex-col items-center justify-between overflow-hidden ${
+                isDark ? 'bg-[#081811] text-[#f3f6f4]' : isEmerald ? 'bg-[#eefbf3] text-[#0d2b1d]' : 'bg-white text-[#1a1a1a]'
+              }`}
+            >
+              <KineticClockCanvas theme={ringing.sourceType} />
 
-            <div className="w-full max-w-xs space-y-3">
-              <button onClick={snoozeRing} className="w-full py-4 rounded-2xl bg-neutral-100 font-medium text-sm text-[#1a1a1a]">
-                {T.snoozeAction(ringing.snoozeMin)}
-              </button>
-              <button onClick={stopRing} className="w-full py-4 rounded-2xl bg-[#1db954] text-white font-semibold text-base">
-                {T.stopAction}
-              </button>
+              <div className="relative z-10 pt-12 text-center">
+                <span className={`text-[12.5px] font-medium tracking-[0.18em] uppercase ${isDark ? 'text-emerald-300/80' : isEmerald ? 'text-emerald-800/70' : 'text-[#8e8e93]'}`}>
+                  REava · {T.appSubtitle}
+                </span>
+              </div>
+
+              <div className="relative z-10 text-center space-y-2 max-w-xs px-6">
+                <div className="flex items-baseline justify-center gap-2 reava-tabular leading-none">
+                  <span className="text-[68px] font-light tracking-tight">{ft.main}</span>
+                  {ft.meridiem && (
+                    <span className={`text-[22px] font-medium ${isDark ? 'text-emerald-300' : 'text-[#1db954]'}`}>
+                      {ft.meridiem}
+                    </span>
+                  )}
+                </div>
+                <div className={`text-[19px] font-medium pt-1 ${isDark ? 'text-emerald-100' : isEmerald ? 'text-emerald-950' : 'text-neutral-700'}`}>
+                  {ringing.title}
+                </div>
+                {ringing.notes && (
+                  <p className={`text-[13.5px] pt-2 leading-relaxed ${isDark ? 'text-emerald-200/75' : isEmerald ? 'text-emerald-900/70' : 'text-neutral-500'}`}>
+                    {ringing.notes}
+                  </p>
+                )}
+              </div>
+
+              {/* Dedicated bottom Stop space */}
+              <div
+                className={`relative z-10 w-full px-6 pt-6 pb-10 rounded-t-[30px] backdrop-blur-md border-t ${
+                  isDark
+                    ? 'bg-[#0b2218]/85 border-emerald-500/20'
+                    : isEmerald
+                      ? 'bg-white/75 border-emerald-200/80'
+                      : 'bg-white/85 border-neutral-200/80'
+                }`}
+              >
+                <div className="w-full max-w-xs mx-auto space-y-3">
+                  <button
+                    onClick={snoozeRing}
+                    className={`w-full py-3.5 rounded-2xl font-medium text-sm transition active:scale-[0.98] ${
+                      isDark
+                        ? 'bg-white/10 text-emerald-100'
+                        : isEmerald
+                          ? 'bg-emerald-900/10 text-emerald-950'
+                          : 'bg-neutral-100 text-[#1a1a1a]'
+                    }`}
+                  >
+                    {T.snoozeAction(ringing.snoozeMin)}
+                  </button>
+                  <button
+                    onClick={stopRing}
+                    className="w-full py-4 rounded-2xl bg-[#1db954] text-white font-semibold text-base shadow-[0_8px_24px_rgba(29,185,84,0.32)] transition active:scale-[0.98]"
+                  >
+                    {T.stopAction}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

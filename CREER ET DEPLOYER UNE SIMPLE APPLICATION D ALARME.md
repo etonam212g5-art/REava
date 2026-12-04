@@ -3,7 +3,7 @@
 **Projet** : REava Alarme (Android APK + Web PWA)  
 **Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
 **Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
-**Dernière version documentée** : `v1.7`
+**Dernière version documentée** : `v1.8`
 
 ---
 
@@ -127,6 +127,23 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
   - **Prise en compte automatique de la langue du téléphone (`i18n.ts` + `Locale.getDefault()`)** : détection automatique Français (`fr`) / Anglais (`en`, fallback international) pour toute l'interface, les dates, les cycles, l'écran de sonnerie et la notification Android.
   - **Événement annuel du 24 décembre** : ajout par défaut du rappel annuel `13e mois & Noël` le 24 décembre à 09:00 avec sa note dédiée.
 - **Amélioration obtenue** : Une application d'alarme complète, fiable en conditions réelles, naturelle à naviguer et prête pour une diffusion internationale.
+
+---
+
+### Étape 9 : Horloge cinétique vivante (3 thèmes), roue dentée à inertie, AM/PM anglais et autorisations dès l'ouverture (`v1.8`)
+- **Problèmes constatés après test de la v1.7** :
+  1. En anglais, les horaires s'affichaient encore en 24h sans `AM` / `PM`.
+  2. La molette d'heure/minute manquait d'inertie mécanique (vitesse contrôlée au lancer du doigt) et son clic sonore ne ressemblait pas assez à une vraie roue dentée.
+  3. L'écran d'arrêt était trop basique, et Android demandait l'autorisation d'affichage au mauvais moment (avec parfois 1 à 2 minutes de délai en veille profonde).
+- **Changements effectués** :
+  - **Format 12h AM/PM en anglais** : affichage `AM`/`PM` sur toutes les listes, puces, événements, notifications et écran de sonnerie, plus molette 3 colonnes (`01..12` / `00..59` / `AM-PM`) quand le téléphone est en anglais (24h conservé en français).
+  - **Roue mécanique à inertie + vrai clic de roue dentée** : physique d'inertie fluide plafonnée (`requestAnimationFrame` + frottement progressif) et clic mécanique court (impulsion filtrée 5 ms + résonance de cran) à chaque dent franchie.
+  - **Horloge cinétique vivante autonome (`KineticClockView` 60 FPS)** : sphères lumineuses en mouvement organique fluide et autonome (sans besoin de souris) avec espace d'arrêt dédié en bas, et 3 thèmes automatiques selon l'origine de l'alarme :
+    - Onglet 1 (`Alarme`) : **Blanc pur**
+    - Onglet 2 (`Groupes`) : **Émeraude**
+    - Onglet 3 (`Événements`) : **Sombre & Émeraude**
+  - **Autorisations demandées dès la première ouverture + WakeLock exact** : demande propre d'affichage par-dessus les autres applications (`SYSTEM_ALERT_WINDOW` / `USE_FULL_SCREEN_INTENT`) dès le premier lancement (comme les notifications) et acquisition immédiate d'un `WakeLock` dans `ReavaAlarmReceiver` pour éliminer les délais de réveil en veille.
+- **Amélioration obtenue** : Expérience tactile et visuelle signature, zéro délai au déclenchement et respect complet des conventions horaires françaises et anglaises.
 
 ---
 

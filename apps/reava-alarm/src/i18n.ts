@@ -10,6 +10,25 @@ export function detectAppLang(): AppLang {
 }
 
 export const LANG: AppLang = detectAppLang();
+export const IS_12H: boolean = LANG === 'en';
+
+export function formatDisplayTime(hhmm: string): { main: string; meridiem?: 'AM' | 'PM' } {
+  const [rawH, rawM] = (hhmm || '00:00').split(':').map(Number);
+  const h = isNaN(rawH) ? 0 : ((rawH % 24) + 24) % 24;
+  const m = isNaN(rawM) ? 0 : ((rawM % 60) + 60) % 60;
+  const mm = String(m).padStart(2, '0');
+  if (!IS_12H) {
+    return { main: `${String(h).padStart(2, '0')}:${mm}` };
+  }
+  const meridiem: 'AM' | 'PM' = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return { main: `${String(h12).padStart(2, '0')}:${mm}`, meridiem };
+}
+
+export function formatInlineTime(hhmm: string): string {
+  const { main, meridiem } = formatDisplayTime(hhmm);
+  return meridiem ? `${main} ${meridiem}` : main;
+}
 
 export const DAY_LABELS_BY_LANG: Record<AppLang, string[]> = {
   fr: ['L', 'M', 'M', 'J', 'V', 'S', 'D'],

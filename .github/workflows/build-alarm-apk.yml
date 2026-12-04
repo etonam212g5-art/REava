@@ -63,6 +63,8 @@ jobs:
               '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
               '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
+              '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
+              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
           ]
           inject = "\n    ".join(x for x in perms if x not in txt)
           txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
@@ -104,9 +106,12 @@ jobs:
           java_body = '''
           import android.Manifest;
           import android.app.AlarmManager;
+          import android.app.AlertDialog;
+          import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
           import android.database.Cursor;
           import android.graphics.Color;
@@ -117,6 +122,7 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.provider.Settings;
           import android.view.View;
           import android.view.Window;
           import android.view.WindowManager;
@@ -131,6 +137,7 @@ jobs:
           import java.lang.ref.WeakReference;
           import java.util.HashMap;
           import java.util.HashSet;
+          import java.util.Locale;
           import java.util.Map;
           import java.util.Set;
 
@@ -175,6 +182,46 @@ jobs:
                           ActivityCompat.requestPermissions(this, new String[]{{ Manifest.permission.POST_NOTIFICATIONS }}, 701);
                       }}
                   }}
+                  requestOverlayAndFullScreenIfNeeded();
+              }}
+
+              private void requestOverlayAndFullScreenIfNeeded() {{
+                  try {{
+                      SharedPreferences prefs = getSharedPreferences("reava_alarm_prefs", MODE_PRIVATE);
+                      if (prefs.getBoolean("overlay_prompt_shown_v18", false)) return;
+
+                      boolean needOverlay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this);
+                      boolean needFullScreen = false;
+                      if (Build.VERSION.SDK_INT >= 34) {{
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null && !nm.canUseFullScreenIntent()) {{
+                              needFullScreen = true;
+                          }}
+                      }}
+                      if (!needOverlay && !needFullScreen) return;
+
+                      prefs.edit().putBoolean("overlay_prompt_shown_v18", true).apply();
+                      boolean fr = Locale.getDefault().getLanguage().toLowerCase(Locale.ROOT).startsWith("fr");
+                      final boolean goOverlay = needOverlay;
+                      new AlertDialog.Builder(this)
+                          .setTitle(fr ? "Afficher l'alarme à l'écran" : "Show alarm on screen")
+                          .setMessage(fr
+                              ? "Autorisez REava Alarme à s'afficher par-dessus les autres applications et l'écran verrouillé pour que vos alarmes sonnent à la seconde exacte."
+                              : "Allow REava Alarm to display over other apps and the lock screen so your alarms ring on the exact second.")
+                          .setPositiveButton(fr ? "Autoriser" : "Allow", (d, w) -> {{
+                              try {{
+                                  if (goOverlay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+                                      Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                                      startActivity(intent);
+                                  }} else if (Build.VERSION.SDK_INT >= 34) {{
+                                      Intent intent = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()));
+                                      startActivity(intent);
+                                  }}
+                              }} catch (Exception ignored) {{}}
+                          }})
+                          .setNegativeButton(fr ? "Plus tard" : "Later", null)
+                          .show();
+                  }} catch (Exception ignored) {{}}
               }}
 
               @Override
@@ -349,8 +396,8 @@ jobs:
                   }}
 
                   @JavascriptInterface
-                  public void showRingingNotification(String timeStr, String title, int snoozeMin, String notes) {{
-                      ReavaAlarmReceiver.postAlarmNotification(MainActivity.this, timeStr, title, "", true, snoozeMin, notes, false);
+                  public void showRingingNotification(String timeStr, String title, int snoozeMin, String notes, String sourceType) {{
+                      ReavaAlarmReceiver.postAlarmNotification(MainActivity.this, timeStr, title, "", true, snoozeMin, notes, sourceType, false);
                   }}
 
                   @JavascriptInterface
@@ -380,7 +427,7 @@ jobs:
                   }}
 
                   @JavascriptInterface
-                  public void scheduleAlarm(int reqCode, long triggerAtMillis, String title, String tone, boolean vibrate, int snoozeMin, String notes) {{
+                  public void scheduleAlarm(int reqCode, long triggerAtMillis, String title, String tone, boolean vibrate, int snoozeMin, String notes, String sourceType) {{
                       try {{
                           AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
                           if (am == null) return;
@@ -391,6 +438,7 @@ jobs:
                           i.putExtra("vibrate", vibrate);
                           i.putExtra("snoozeMin", snoozeMin > 0 ? snoozeMin : 10);
                           i.putExtra("notes", notes != null ? notes : "");
+                          i.putExtra("sourceType", sourceType != null ? sourceType : "alarm");
                           PendingIntent pi = PendingIntent.getBroadcast(
                               MainActivity.this, reqCode, i,
                               PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -428,6 +476,7 @@ jobs:
           import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Build;
+          import android.os.PowerManager;
           import android.os.Vibrator;
           import androidx.core.app.NotificationCompat;
           import java.text.SimpleDateFormat;
@@ -450,6 +499,12 @@ jobs:
                   }} catch (Exception e) {{
                       return true;
                   }}
+              }}
+
+              public static String formatNowForLocale() {{
+                  boolean fr = isFrench();
+                  SimpleDateFormat sdf = new SimpleDateFormat(fr ? "HH:mm" : "hh:mm a", fr ? Locale.FRANCE : Locale.US);
+                  return sdf.format(new Date());
               }}
 
               public static synchronized boolean isRinging() {{
@@ -492,11 +547,13 @@ jobs:
                   boolean vibrate,
                   int snoozeMin,
                   String notes,
+                  String sourceType,
                   boolean launchFullScreen
               ) {{
                   try {{
                       boolean fr = isFrench();
                       String safeTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : (fr ? "Alarme" : "Alarm");
+                      String safeSource = (sourceType != null && !sourceType.trim().isEmpty()) ? sourceType.trim() : "alarm";
                       String stopLabel = fr ? "Arrêter" : "Stop";
                       String snoozeLabel = fr ? ("Répéter (" + snoozeMin + " min)") : ("Snooze (" + snoozeMin + " min)");
                       String subText = timeStr + " · " + (fr ? "Appuyez pour arrêter" : "Tap to stop");
@@ -526,6 +583,7 @@ jobs:
                       ringIntent.putExtra("vibrate", vibrate);
                       ringIntent.putExtra("snoozeMin", snoozeMin);
                       ringIntent.putExtra("notes", notes != null ? notes : "");
+                      ringIntent.putExtra("sourceType", safeSource);
 
                       PendingIntent fullScreenPi = PendingIntent.getActivity(
                           context, 7710, ringIntent,
@@ -546,6 +604,7 @@ jobs:
                       snoozeIntent.putExtra("vibrate", vibrate);
                       snoozeIntent.putExtra("snoozeMin", snoozeMin);
                       snoozeIntent.putExtra("notes", notes != null ? notes : "");
+                      snoozeIntent.putExtra("sourceType", safeSource);
                       PendingIntent snoozePi = PendingIntent.getBroadcast(
                           context, 7712, snoozeIntent,
                           PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -578,7 +637,7 @@ jobs:
                   }} catch (Exception ignored) {{}}
               }}
 
-              public static void scheduleSnooze(Context context, String title, String tone, boolean vibrate, int snoozeMin, String notes) {{
+              public static void scheduleSnooze(Context context, String title, String tone, boolean vibrate, int snoozeMin, String notes, String sourceType) {{
                   try {{
                       int mins = snoozeMin > 0 ? snoozeMin : 5;
                       long triggerAt = System.currentTimeMillis() + mins * 60_000L;
@@ -591,6 +650,7 @@ jobs:
                       i.putExtra("vibrate", vibrate);
                       i.putExtra("snoozeMin", mins);
                       i.putExtra("notes", notes);
+                      i.putExtra("sourceType", sourceType != null ? sourceType : "alarm");
                       PendingIntent pi = PendingIntent.getBroadcast(
                           context, 1099, i,
                           PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -606,77 +666,94 @@ jobs:
 
               @Override
               public void onReceive(Context context, Intent intent) {{
-                  String action = intent != null ? intent.getAction() : null;
-                  if (ACTION_STOP.equals(action)) {{
-                      stopRinging(context);
-                      return;
-                  }}
-                  if (ACTION_SNOOZE.equals(action)) {{
-                      String title = intent.getStringExtra("title");
-                      String tone = intent.getStringExtra("tone");
-                      boolean vibrate = intent.getBooleanExtra("vibrate", true);
-                      int snoozeMin = intent.getIntExtra("snoozeMin", 5);
-                      String notes = intent.getStringExtra("notes");
-                      stopRinging(context);
-                      scheduleSnooze(context, title, tone, vibrate, snoozeMin, notes);
-                      return;
-                  }}
-
-                  // Default: ACTION_RING
-                  stopRinging(context);
-                  String title = intent != null ? intent.getStringExtra("title") : null;
-                  String tone = intent != null ? intent.getStringExtra("tone") : null;
-                  boolean vibrate = intent == null || intent.getBooleanExtra("vibrate", true);
-                  int snoozeMin = intent != null ? intent.getIntExtra("snoozeMin", 10) : 10;
-                  String notes = intent != null ? intent.getStringExtra("notes") : "";
-                  String timeStr = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-
-                  Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                  PowerManager.WakeLock wl = null;
                   try {{
-                      String lowerTone = tone == null ? "" : tone.trim().toLowerCase(Locale.ROOT);
-                      boolean isSilent = lowerTone.equals("silencieux") || lowerTone.equals("silent");
-                      if (!isSilent) {{
-                          if (!lowerTone.isEmpty() && !lowerTone.startsWith("par d") && !lowerTone.startsWith("default")) {{
-                              RingtoneManager rm = new RingtoneManager(context);
-                              rm.setType(RingtoneManager.TYPE_ALARM);
-                              Cursor c = rm.getCursor();
-                              if (c != null) {{
-                                  while (c.moveToNext()) {{
-                                      String t = c.getString(RingtoneManager.TITLE_COLUMN_INDEX);
-                                      if (t != null && (t.trim().toLowerCase(Locale.ROOT).equals(lowerTone) || t.trim().toLowerCase(Locale.ROOT).contains(lowerTone))) {{
-                                          uri = rm.getRingtoneUri(c.getPosition());
-                                          break;
-                                      }}
-                                  }}
-                              }}
-                          }}
-                          MediaPlayer mp = new MediaPlayer();
-                          mp.setAudioAttributes(
-                              new AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_ALARM)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                  .build()
-                          );
-                          mp.setDataSource(context, uri);
-                          mp.setVolume(1.0f, 1.0f);
-                          mp.setLooping(true);
-                          mp.prepare();
-                          mp.start();
-                          bgPlayer = mp;
+                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                      if (pm != null) {{
+                          wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "reava:alarm_wake");
+                          wl.acquire(10_000L);
                       }}
                   }} catch (Exception ignored) {{}}
 
-                  if (vibrate) {{
+                  try {{
+                      String action = intent != null ? intent.getAction() : null;
+                      if (ACTION_STOP.equals(action)) {{
+                          stopRinging(context);
+                          return;
+                      }}
+                      if (ACTION_SNOOZE.equals(action)) {{
+                          String title = intent.getStringExtra("title");
+                          String tone = intent.getStringExtra("tone");
+                          boolean vibrate = intent.getBooleanExtra("vibrate", true);
+                          int snoozeMin = intent.getIntExtra("snoozeMin", 5);
+                          String notes = intent.getStringExtra("notes");
+                          String sourceType = intent.getStringExtra("sourceType");
+                          stopRinging(context);
+                          scheduleSnooze(context, title, tone, vibrate, snoozeMin, notes, sourceType);
+                          return;
+                      }}
+
+                      // Default: ACTION_RING
+                      stopRinging(context);
+                      String title = intent != null ? intent.getStringExtra("title") : null;
+                      String tone = intent != null ? intent.getStringExtra("tone") : null;
+                      boolean vibrate = intent == null || intent.getBooleanExtra("vibrate", true);
+                      int snoozeMin = intent != null ? intent.getIntExtra("snoozeMin", 10) : 10;
+                      String notes = intent != null ? intent.getStringExtra("notes") : "";
+                      String sourceType = intent != null && intent.getStringExtra("sourceType") != null ? intent.getStringExtra("sourceType") : "alarm";
+                      String timeStr = formatNowForLocale();
+
+                      Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
                       try {{
-                          Vibrator v = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-                          if (v != null) {{
-                              v.vibrate(new long[]{{0, 500, 350, 500}}, 0);
-                              activeVibrator = v;
+                          String lowerTone = tone == null ? "" : tone.trim().toLowerCase(Locale.ROOT);
+                          boolean isSilent = lowerTone.equals("silencieux") || lowerTone.equals("silent");
+                          if (!isSilent) {{
+                              if (!lowerTone.isEmpty() && !lowerTone.startsWith("par d") && !lowerTone.startsWith("default")) {{
+                                  RingtoneManager rm = new RingtoneManager(context);
+                                  rm.setType(RingtoneManager.TYPE_ALARM);
+                                  Cursor c = rm.getCursor();
+                                  if (c != null) {{
+                                      while (c.moveToNext()) {{
+                                          String t = c.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                          if (t != null && (t.trim().toLowerCase(Locale.ROOT).equals(lowerTone) || t.trim().toLowerCase(Locale.ROOT).contains(lowerTone))) {{
+                                              uri = rm.getRingtoneUri(c.getPosition());
+                                              break;
+                                          }}
+                                      }}
+                                  }}
+                              }}
+                              MediaPlayer mp = new MediaPlayer();
+                              mp.setAudioAttributes(
+                                  new AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_ALARM)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                      .build()
+                              );
+                              mp.setDataSource(context, uri);
+                              mp.setVolume(1.0f, 1.0f);
+                              mp.setLooping(true);
+                              mp.prepare();
+                              mp.start();
+                              bgPlayer = mp;
                           }}
                       }} catch (Exception ignored) {{}}
-                  }}
 
-                  postAlarmNotification(context, timeStr, title, tone, vibrate, snoozeMin, notes, true);
+                      if (vibrate) {{
+                          try {{
+                              Vibrator v = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                              if (v != null) {{
+                                  v.vibrate(new long[]{{0, 500, 350, 500}}, 0);
+                                  activeVibrator = v;
+                              }}
+                          }} catch (Exception ignored) {{}}
+                      }}
+
+                      postAlarmNotification(context, timeStr, title, tone, vibrate, snoozeMin, notes, sourceType, true);
+                  }} finally {{
+                      try {{
+                          if (wl != null && wl.isHeld()) wl.release();
+                      }} catch (Exception ignored) {{}}
+                  }}
               }}
           }}
           '''
@@ -688,25 +765,30 @@ jobs:
           import android.app.KeyguardManager;
           import android.content.Context;
           import android.content.Intent;
+          import android.graphics.Canvas;
           import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.graphics.RadialGradient;
+          import android.graphics.Shader;
           import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
           import android.media.AudioManager;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.SystemClock;
           import android.util.TypedValue;
           import android.view.Gravity;
+          import android.view.View;
           import android.view.Window;
           import android.view.WindowManager;
           import android.widget.Button;
+          import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import android.widget.TextView;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
           import java.lang.ref.WeakReference;
-          import java.text.SimpleDateFormat;
-          import java.util.Date;
           import java.util.Locale;
 
           public class AlarmRingActivity extends AppCompatActivity {{
@@ -723,11 +805,98 @@ jobs:
                   return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
               }}
 
+              private static class KineticClockView extends View {{
+                  private final String mode; // "alarm" (white), "group" (emerald), "event" (dark emerald)
+                  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final long startMs = SystemClock.uptimeMillis();
+                  private final float[][] orbs = new float[][]{{
+                      {{0.28f, 0.21f, 0.37f, 0.51f, 0.2f, 1.1f, 115f}},
+                      {{0.34f, 0.27f, 0.29f, 0.43f, 2.1f, 0.4f, 145f}},
+                      {{0.24f, 0.31f, 0.53f, 0.31f, 4.0f, 2.6f, 92f}},
+                      {{0.36f, 0.19f, 0.41f, 0.27f, 1.4f, 3.9f, 72f}},
+                      {{0.20f, 0.25f, 0.61f, 0.47f, 5.2f, 1.7f, 58f}},
+                  }};
+
+                  public KineticClockView(Context ctx, String mode) {{
+                      super(ctx);
+                      this.mode = mode;
+                  }}
+
+                  @Override
+                  protected void onDraw(Canvas canvas) {{
+                      super.onDraw(canvas);
+                      float w = getWidth();
+                      float h = getHeight();
+                      if (w <= 0 || h <= 0) return;
+
+                      float t = (SystemClock.uptimeMillis() - startMs) / 1000f;
+                      boolean isDark = "event".equals(mode);
+                      boolean isEmerald = "group".equals(mode);
+
+                      int bgColor = isDark ? Color.parseColor("#081811")
+                          : isEmerald ? Color.parseColor("#EEFBF3")
+                          : Color.WHITE;
+                      canvas.drawColor(bgColor);
+
+                      float cx = w * 0.5f;
+                      float cy = h * 0.40f;
+                      float pulse = 1.0f + 0.045f * (float) Math.sin(t * 2.2);
+                      float haloR = Math.min(w, h) * 0.52f * pulse;
+
+                      int haloCenter = isDark ? Color.argb(66, 16, 185, 129)
+                          : isEmerald ? Color.argb(58, 16, 185, 129)
+                          : Color.argb(34, 29, 185, 84);
+                      int haloEdge = Color.argb(0, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+                      paint.setShader(new RadialGradient(cx, cy, Math.max(1f, haloR), haloCenter, haloEdge, Shader.TileMode.CLAMP));
+                      canvas.drawRect(0, 0, w, h, paint);
+
+                      float density = getResources().getDisplayMetrics().density;
+                      for (int i = 0; i < orbs.length; i++) {{
+                          float[] o = orbs[i];
+                          float ox = cx + (float) Math.sin(t * o[2] + o[4]) * w * o[0] + (float) Math.cos(t * 0.19 + i) * 18f * density;
+                          float oy = cy + (float) Math.cos(t * o[3] + o[5]) * h * o[1] + (float) Math.sin(t * 0.23 + i) * 16f * density;
+                          float rr = o[6] * density * (0.94f + 0.08f * (float) Math.sin(t * 1.4 + i));
+
+                          int c0;
+                          if (isDark) {{
+                              c0 = (i % 2 == 0) ? Color.argb(88, 52, 211, 153) : Color.argb(74, 16, 185, 129);
+                          }} else if (isEmerald) {{
+                              c0 = (i % 2 == 0) ? Color.argb(84, 16, 185, 129) : Color.argb(60, 5, 150, 105);
+                          }} else {{
+                              c0 = (i % 2 == 0) ? Color.argb(56, 29, 185, 84) : Color.argb(64, 185, 198, 192);
+                          }}
+                          paint.setShader(new RadialGradient(ox, oy, Math.max(1f, rr), c0, haloEdge, Shader.TileMode.CLAMP));
+                          canvas.drawCircle(ox, oy, rr, paint);
+                      }}
+                      paint.setShader(null);
+                      postInvalidateOnAnimation();
+                  }}
+              }}
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {{
                   super.onCreate(savedInstanceState);
                   currentRef = new WeakReference<>(this);
                   setVolumeControlStream(AudioManager.STREAM_ALARM);
+
+                  boolean fr = Locale.getDefault().getLanguage().toLowerCase(Locale.ROOT).startsWith("fr");
+                  Intent in = getIntent();
+                  String timeStr = in != null && in.getStringExtra("time") != null
+                      ? in.getStringExtra("time")
+                      : ReavaAlarmReceiver.formatNowForLocale();
+                  String title = in != null && in.getStringExtra("title") != null && !in.getStringExtra("title").trim().isEmpty()
+                      ? in.getStringExtra("title").trim()
+                      : (fr ? "Alarme" : "Alarm");
+                  String tone = in != null ? in.getStringExtra("tone") : "";
+                  boolean vibrate = in == null || in.getBooleanExtra("vibrate", true);
+                  int snoozeMin = in != null ? in.getIntExtra("snoozeMin", 10) : 10;
+                  String notes = in != null ? in.getStringExtra("notes") : "";
+                  String sourceType = in != null && in.getStringExtra("sourceType") != null
+                      ? in.getStringExtra("sourceType")
+                      : "alarm";
+
+                  boolean isDark = "event".equals(sourceType);
+                  boolean isEmerald = "group".equals(sourceType);
 
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {{
                       setShowWhenLocked(true);
@@ -741,44 +910,43 @@ jobs:
                           | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                           | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                   );
+                  int barColor = isDark ? Color.parseColor("#081811")
+                      : isEmerald ? Color.parseColor("#EEFBF3")
+                      : Color.WHITE;
                   Window window = getWindow();
-                  window.setStatusBarColor(Color.WHITE);
-                  window.setNavigationBarColor(Color.WHITE);
+                  window.setStatusBarColor(barColor);
+                  window.setNavigationBarColor(isDark ? Color.parseColor("#0B2218") : Color.WHITE);
                   WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
                   if (ctrl != null) {{
-                      ctrl.setAppearanceLightStatusBars(true);
-                      ctrl.setAppearanceLightNavigationBars(true);
+                      ctrl.setAppearanceLightStatusBars(!isDark);
+                      ctrl.setAppearanceLightNavigationBars(!isDark);
                   }}
 
-                  boolean fr = Locale.getDefault().getLanguage().toLowerCase(Locale.ROOT).startsWith("fr");
-                  Intent in = getIntent();
-                  String timeStr = in != null && in.getStringExtra("time") != null
-                      ? in.getStringExtra("time")
-                      : new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-                  String title = in != null && in.getStringExtra("title") != null && !in.getStringExtra("title").trim().isEmpty()
-                      ? in.getStringExtra("title").trim()
-                      : (fr ? "Alarme" : "Alarm");
-                  String tone = in != null ? in.getStringExtra("tone") : "";
-                  boolean vibrate = in == null || in.getBooleanExtra("vibrate", true);
-                  int snoozeMin = in != null ? in.getIntExtra("snoozeMin", 10) : 10;
-                  String notes = in != null ? in.getStringExtra("notes") : "";
+                  FrameLayout container = new FrameLayout(this);
+                  container.addView(new KineticClockView(this, sourceType), new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                  ));
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setBackgroundColor(Color.WHITE);
                   root.setGravity(Gravity.CENTER_HORIZONTAL);
-                  root.setPadding(dp(28), dp(64), dp(28), dp(48));
+                  root.setLayoutParams(new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                  ));
 
                   TextView brand = new TextView(this);
-                  brand.setText(fr ? "REava · Alarme" : "REava · Alarm");
-                  brand.setTextColor(Color.parseColor("#8E8E93"));
-                  brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                  brand.setText(fr ? "REAVA · ALARME" : "REAVA · ALARM");
+                  brand.setTextColor(isDark ? Color.parseColor("#99A7F3D0") : isEmerald ? Color.parseColor("#B3065F46") : Color.parseColor("#8E8E93"));
+                  brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                  brand.setLetterSpacing(0.16f);
                   brand.setGravity(Gravity.CENTER);
+                  brand.setPadding(0, dp(52), 0, 0);
                   root.addView(brand);
 
                   LinearLayout centerBox = new LinearLayout(this);
                   centerBox.setOrientation(LinearLayout.VERTICAL);
                   centerBox.setGravity(Gravity.CENTER);
+                  centerBox.setPadding(dp(24), 0, dp(24), 0);
                   LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f
                   );
@@ -786,15 +954,15 @@ jobs:
 
                   TextView timeView = new TextView(this);
                   timeView.setText(timeStr);
-                  timeView.setTextColor(Color.parseColor("#1A1A1A"));
-                  timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68);
+                  timeView.setTextColor(isDark ? Color.parseColor("#F3F6F4") : isEmerald ? Color.parseColor("#0D2B1D") : Color.parseColor("#1A1A1A"));
+                  timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, fr ? 68 : 54);
                   timeView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
                   timeView.setGravity(Gravity.CENTER);
                   centerBox.addView(timeView);
 
                   TextView titleView = new TextView(this);
                   titleView.setText(title);
-                  titleView.setTextColor(Color.parseColor("#525252"));
+                  titleView.setTextColor(isDark ? Color.parseColor("#D1FAE5") : isEmerald ? Color.parseColor("#064E3B") : Color.parseColor("#525252"));
                   titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
                   titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                   titleView.setGravity(Gravity.CENTER);
@@ -804,7 +972,7 @@ jobs:
                   if (notes != null && !notes.trim().isEmpty()) {{
                       TextView notesView = new TextView(this);
                       notesView.setText(notes.trim());
-                      notesView.setTextColor(Color.parseColor("#8E8E93"));
+                      notesView.setTextColor(isDark ? Color.parseColor("#B3A7F3D0") : isEmerald ? Color.parseColor("#B3065F46") : Color.parseColor("#8E8E93"));
                       notesView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                       notesView.setGravity(Gravity.CENTER);
                       notesView.setPadding(dp(12), dp(14), dp(12), 0);
@@ -812,8 +980,14 @@ jobs:
                   }}
                   root.addView(centerBox);
 
+                  // Dedicated rounded bottom Stop Space
                   LinearLayout btnBox = new LinearLayout(this);
                   btnBox.setOrientation(LinearLayout.VERTICAL);
+                  btnBox.setPadding(dp(24), dp(22), dp(24), dp(36));
+                  GradientDrawable trayBg = new GradientDrawable();
+                  trayBg.setColor(isDark ? Color.parseColor("#D90B2218") : isEmerald ? Color.parseColor("#CCFFFFFF") : Color.parseColor("#E6FFFFFF"));
+                  trayBg.setCornerRadii(new float[]{{ dp(30), dp(30), dp(30), dp(30), 0, 0, 0, 0 }});
+                  btnBox.setBackground(trayBg);
                   btnBox.setLayoutParams(new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                   ));
@@ -821,21 +995,21 @@ jobs:
                   Button snoozeBtn = new Button(this);
                   snoozeBtn.setText(fr ? ("Répéter (" + snoozeMin + " min)") : ("Snooze (" + snoozeMin + " min)"));
                   snoozeBtn.setAllCaps(false);
-                  snoozeBtn.setTextColor(Color.parseColor("#1A1A1A"));
+                  snoozeBtn.setTextColor(isDark ? Color.parseColor("#D1FAE5") : isEmerald ? Color.parseColor("#064E3B") : Color.parseColor("#1A1A1A"));
                   snoozeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                   GradientDrawable snoozeBg = new GradientDrawable();
-                  snoozeBg.setColor(Color.parseColor("#F2F2F2"));
+                  snoozeBg.setColor(isDark ? Color.parseColor("#1FFFFFFF") : isEmerald ? Color.parseColor("#14065F46") : Color.parseColor("#F2F2F2"));
                   snoozeBg.setCornerRadius(dp(18));
                   snoozeBtn.setBackground(snoozeBg);
                   snoozeBtn.setStateListAnimator(null);
                   LinearLayout.LayoutParams snoozeLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
+                      LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
                   );
                   snoozeLp.bottomMargin = dp(12);
                   snoozeBtn.setLayoutParams(snoozeLp);
                   snoozeBtn.setOnClickListener(v -> {{
                       ReavaAlarmReceiver.stopRinging(AlarmRingActivity.this);
-                      ReavaAlarmReceiver.scheduleSnooze(AlarmRingActivity.this, title, tone, vibrate, snoozeMin, notes);
+                      ReavaAlarmReceiver.scheduleSnooze(AlarmRingActivity.this, title, tone, vibrate, snoozeMin, notes, sourceType);
                       finish();
                   }});
                   btnBox.addView(snoozeBtn);
@@ -862,7 +1036,8 @@ jobs:
                   btnBox.addView(stopBtn);
 
                   root.addView(btnBox);
-                  setContentView(root);
+                  container.addView(root);
+                  setContentView(container);
               }}
 
               @Override
@@ -873,7 +1048,7 @@ jobs:
           '''
           with open(ring_path, "w", encoding="utf-8") as f:
               f.write(pkg_line.strip() + "\n\n" + textwrap.dedent(ring_body).replace("{{", "{").replace("}}", "}").lstrip())
-          print("Injected v1.7 native AlarmRingActivity, Notification Stop/Snooze, Back Navigation & Locale into", main_path)
+          print("Injected v1.8 KineticClockView (3 themes), WakeLock, Overlay/FullScreen prompt, 12h AM/PM into", main_path)
           PY
 
       - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)
