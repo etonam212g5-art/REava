@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText
 } from 'lucide-react';
-import { ReavaLogo, dbGet, dbSet } from '@reava/core';
+import { ReavaLogo, dbGet, dbSet, initTelemetry, trackEvent } from '@reava/core';
 
 type BuiltinToneId =
   | 'silent'
@@ -546,6 +546,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
+    initTelemetry('reava-alarm', '1.4.1');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -829,6 +830,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
+      trackEvent('reava-alarm', '1.4.1', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -906,6 +908,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || 'Groupe', tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
+    if (!editingGroupId) trackEvent('reava-alarm', '1.4.1', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1021,6 +1024,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
+    if (!editingEventId) trackEvent('reava-alarm', '1.4.1', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 

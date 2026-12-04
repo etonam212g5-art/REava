@@ -33,13 +33,14 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Build REava Hub + REava Notes Mobile for GitHub Pages
+      - name: Build REava Hub + REava Notes Mobile + REava Alarme Download Page for GitHub Pages
         run: |
           VITE_BASE_PATH=/REava/ npm run build:hub
           VITE_BASE_PATH=/REava/mobile/ npm run build:notes-mobile
-          mkdir -p pages-dist/mobile
+          mkdir -p pages-dist/mobile pages-dist/alarme
           cp -r apps/reava-hub/dist/* pages-dist/
           cp -r apps/reava-notes-mobile/dist/* pages-dist/mobile/
+          cp -r apps/reava-alarm/download/* pages-dist/alarme/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
