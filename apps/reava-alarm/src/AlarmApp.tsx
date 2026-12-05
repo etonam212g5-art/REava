@@ -902,7 +902,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.9');
+    initTelemetry('reava-alarm', '1.9.1');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -1085,10 +1085,7 @@ export function AlarmApp() {
     const ringStyle: 'horloge' | 'orbs' = altCount % 2 === 0 ? 'horloge' : 'orbs';
     setRinging({ ...payload, ringStyle });
     const bridge = getNativeBridge();
-    try {
-      bridge?.showRingingNotification?.(formatInlineTime(payload.time), payload.title, payload.snoozeMin, payload.notes || '', payload.sourceType);
-    } catch { /* ignore */ }
-    // Avoid playing double audio if native AlarmReceiver is already ringing on Android
+    // Phone unlocked with REava already open: take screen directly without top notification banner
     const alreadyNative = bridge?.isNativeRinging?.() === true;
     if (!alreadyNative) {
       stopToneRef.current = await playToneOrCustomAudio(payload.tone, getToneLabel(payload.tone), customTones, toneManifest);
@@ -1323,7 +1320,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.9', 'alarm_created');
+      trackEvent('reava-alarm', '1.9.1', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1401,7 +1398,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.9', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '1.9.1', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1517,7 +1514,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.9', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '1.9.1', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
