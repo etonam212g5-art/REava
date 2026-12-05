@@ -168,6 +168,20 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
 
 ---
 
+### Étape 12 : Finitions finales d'expérience utilisateur (`v2.1`)
+- **Ajustements constatés au test de la v2.0** :
+  - L'écran de lancement de `0,7 s` était un peu trop rapide et ne devait apparaître qu'à la toute première ouverture.
+  - La demande de permission de notifications arrivait trop tôt (pendant le lancement).
+  - La Politique de confidentialité gagnait à être encore plus directe en retirant le point 3.
+- **Changements effectués** :
+  - **Écran de lancement REava (`1,7 s`)** : affiché uniquement à la toute première ouverture (`reava_alarm_splash_seen`), puis ouvertures suivantes instantanées.
+  - **Permission de notifications différée** : demandée uniquement après la disparition de l'écran de lancement, une fois l'utilisateur réellement entré dans l'application.
+  - **Politique de confidentialité épurée en 3 points** : 1. Vos données restent chez vous, 2. Autorisations du téléphone, 3. Aucune publicité, aucune revente (`© REava Alarme · 2026`).
+  - **Règle de notification intelligente (héritée de la v1.9.1)** : pas de bandeau de notification en haut si le téléphone est déjà déverrouillé sur REava (prise d'écran directe) ; notification haute priorité + prise d'écran si une autre application est ouverte ou si l'écran est verrouillé.
+- **Amélioration obtenue** : Une première impression posée, une confiance immédiate et une application d'alarme complète prête pour la diffusion large.
+
+---
+
 ## 4. Chaîne de déploiement reproductible (de la modification à l'APK livré)
 
 1. **Développement & vérification locale** :
