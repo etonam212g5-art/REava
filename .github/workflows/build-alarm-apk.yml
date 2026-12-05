@@ -765,10 +765,12 @@ jobs:
           import android.app.KeyguardManager;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.graphics.Canvas;
           import android.graphics.Color;
           import android.graphics.Paint;
           import android.graphics.RadialGradient;
+          import android.graphics.RectF;
           import android.graphics.Shader;
           import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
@@ -789,6 +791,9 @@ jobs:
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
           import java.lang.ref.WeakReference;
+          import java.text.SimpleDateFormat;
+          import java.util.Calendar;
+          import java.util.Date;
           import java.util.Locale;
 
           public class AlarmRingActivity extends AppCompatActivity {{
@@ -807,7 +812,12 @@ jobs:
 
               private static class KineticClockView extends View {{
                   private final String mode; // "alarm" (white), "group" (emerald), "event" (dark emerald)
+                  private final boolean isHorloge;
+                  private final boolean isFrench;
                   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final RectF arcRect = new RectF();
                   private final long startMs = SystemClock.uptimeMillis();
                   private final float[][] orbs = new float[][]{{
                       {{0.28f, 0.21f, 0.37f, 0.51f, 0.2f, 1.1f, 115f}},
@@ -817,9 +827,14 @@ jobs:
                       {{0.20f, 0.25f, 0.61f, 0.47f, 5.2f, 1.7f, 58f}},
                   }};
 
-                  public KineticClockView(Context ctx, String mode) {{
+                  public KineticClockView(Context ctx, String mode, boolean isHorloge, boolean isFrench) {{
                       super(ctx);
                       this.mode = mode;
+                      this.isHorloge = isHorloge;
+                      this.isFrench = isFrench;
+                      strokePaint.setStyle(Paint.Style.STROKE);
+                      strokePaint.setStrokeCap(Paint.Cap.ROUND);
+                      textPaint.setTextAlign(Paint.Align.CENTER);
                   }}
 
                   @Override
@@ -834,41 +849,121 @@ jobs:
                       boolean isEmerald = "group".equals(mode);
 
                       int bgColor = isDark ? Color.parseColor("#081811")
-                          : isEmerald ? Color.parseColor("#EEFBF3")
+                          : isEmerald ? Color.parseColor("#F1FBF5")
                           : Color.WHITE;
                       canvas.drawColor(bgColor);
 
-                      float cx = w * 0.5f;
-                      float cy = h * 0.40f;
-                      float pulse = 1.0f + 0.045f * (float) Math.sin(t * 2.2);
-                      float haloR = Math.min(w, h) * 0.52f * pulse;
-
-                      int haloCenter = isDark ? Color.argb(66, 16, 185, 129)
-                          : isEmerald ? Color.argb(58, 16, 185, 129)
-                          : Color.argb(34, 29, 185, 84);
-                      int haloEdge = Color.argb(0, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
-                      paint.setShader(new RadialGradient(cx, cy, Math.max(1f, haloR), haloCenter, haloEdge, Shader.TileMode.CLAMP));
-                      canvas.drawRect(0, 0, w, h, paint);
-
                       float density = getResources().getDisplayMetrics().density;
-                      for (int i = 0; i < orbs.length; i++) {{
-                          float[] o = orbs[i];
-                          float ox = cx + (float) Math.sin(t * o[2] + o[4]) * w * o[0] + (float) Math.cos(t * 0.19 + i) * 18f * density;
-                          float oy = cy + (float) Math.cos(t * o[3] + o[5]) * h * o[1] + (float) Math.sin(t * 0.23 + i) * 16f * density;
-                          float rr = o[6] * density * (0.94f + 0.08f * (float) Math.sin(t * 1.4 + i));
+                      float cx = w * 0.5f;
 
-                          int c0;
-                          if (isDark) {{
-                              c0 = (i % 2 == 0) ? Color.argb(88, 52, 211, 153) : Color.argb(74, 16, 185, 129);
-                          }} else if (isEmerald) {{
-                              c0 = (i % 2 == 0) ? Color.argb(84, 16, 185, 129) : Color.argb(60, 5, 150, 105);
-                          }} else {{
-                              c0 = (i % 2 == 0) ? Color.argb(56, 29, 185, 84) : Color.argb(64, 185, 198, 192);
+                      if (isHorloge) {{
+                          // Exact intact Horloge Vivante (REava-Lab) + fluid 60-dot ring wave, ZERO scattered particles outside
+                          float cy = h * 0.37f;
+                          float R = Math.min(w, h) * 0.33f;
+
+                          Calendar cal = Calendar.getInstance();
+                          float sec = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f;
+                          float min = cal.get(Calendar.MINUTE) + sec / 60f;
+                          float hr = (cal.get(Calendar.HOUR) % 12) + min / 60f;
+
+                          int fgColor = isDark ? Color.parseColor("#F3F6F4") : Color.parseColor("#141715");
+                          int mutedColor = isDark ? Color.argb(56, 255, 255, 255) : Color.argb(36, 20, 23, 21);
+                          int accentColor = (isDark || isEmerald) ? Color.parseColor("#10B981") : Color.parseColor("#1DB954");
+                          int pastColor = isDark ? Color.argb(192, 34, 211, 102) : Color.argb(192, 29, 185, 84);
+                          int haloCenter = isDark ? Color.argb(54, 16, 185, 129) : Color.argb(32, 29, 185, 84);
+                          int haloEdge = Color.argb(0, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+
+                          // 1. Subtle concentric orbital halo
+                          paint.setShader(new RadialGradient(cx, cy, Math.max(1f, R * 1.28f), haloCenter, haloEdge, Shader.TileMode.CLAMP));
+                          canvas.drawCircle(cx, cy, R * 1.28f, paint);
+                          paint.setShader(null);
+
+                          // 2. Minute circle + progress arc
+                          float rm = R * 0.78f;
+                          strokePaint.setColor(mutedColor);
+                          strokePaint.setStrokeWidth(1.5f * density);
+                          canvas.drawCircle(cx, cy, rm, strokePaint);
+
+                          strokePaint.setColor(accentColor);
+                          strokePaint.setStrokeWidth(3.0f * density);
+                          arcRect.set(cx - rm, cy - rm, cx + rm, cy + rm);
+                          canvas.drawArc(arcRect, -90f, (min / 60f) * 360f, false, strokePaint);
+
+                          // 3. Hour progress arc
+                          float rh = R * 0.62f;
+                          strokePaint.setColor(fgColor);
+                          strokePaint.setStrokeWidth(4.0f * density);
+                          arcRect.set(cx - rh, cy - rh, cx + rh, cy + rh);
+                          canvas.drawArc(arcRect, -90f, (hr / 12f) * 360f, false, strokePaint);
+
+                          // 4. 60-dot gravitational ring with smooth autonomous rhythmic wave
+                          float beat = 0.75f + 0.35f * (float) (Math.sin(t * 3.1) * Math.sin(t * 1.35));
+                          int curSec = (int) Math.floor(sec);
+                          for (int i = 0; i < 60; i++) {{
+                              double ang = (i / 60.0) * Math.PI * 2.0 - Math.PI / 2.0;
+                              float wave = (float) (Math.sin(ang * 3.0 + t * 2.4) * R * 0.065
+                                  + Math.cos(ang * 2.0 - t * 1.7) * R * 0.045) * beat;
+                              float tang = (float) (Math.sin(ang * 4.0 + t * 1.9) * R * 0.022);
+                              float px = cx + (float) Math.cos(ang) * (R + wave) - (float) Math.sin(ang) * tang;
+                              float py = cy + (float) Math.sin(ang) * (R + wave) + (float) Math.cos(ang) * tang;
+
+                              boolean isCur = (curSec == i);
+                              boolean isPast = (i <= sec);
+                              float pr = (isCur ? 6.5f : (i % 5 == 0 ? 4.2f : 2.3f)) * density;
+                              paint.setColor(isCur ? accentColor : (isPast ? pastColor : mutedColor));
+                              canvas.drawCircle(px, py, pr, paint);
                           }}
-                          paint.setShader(new RadialGradient(ox, oy, Math.max(1f, rr), c0, haloEdge, Shader.TileMode.CLAMP));
-                          canvas.drawCircle(ox, oy, rr, paint);
+
+                          // 5. Crisp digital centerpiece
+                          Date nowDate = cal.getTime();
+                          String mainTime = new SimpleDateFormat(isFrench ? "HH:mm" : "hh:mm", isFrench ? Locale.FRANCE : Locale.US).format(nowDate);
+                          String secStr = String.format(Locale.US, "%02d s", curSec);
+                          if (!isFrench) {{
+                              String ampm = new SimpleDateFormat("a", Locale.US).format(nowDate);
+                              secStr = ampm + " · " + secStr;
+                          }}
+
+                          textPaint.setColor(fgColor);
+                          textPaint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                          textPaint.setTextSize(R * 0.42f);
+                          canvas.drawText(mainTime, cx, cy + R * 0.08f, textPaint);
+
+                          textPaint.setColor(accentColor);
+                          textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                          textPaint.setTextSize(R * 0.13f);
+                          canvas.drawText(secStr, cx, cy + R * 0.28f, textPaint);
+                      }} else {{
+                          // Style 2: Luminous spheres (v1.8)
+                          float cy = h * 0.40f;
+                          float pulse = 1.0f + 0.045f * (float) Math.sin(t * 2.2);
+                          float haloR = Math.min(w, h) * 0.52f * pulse;
+
+                          int haloCenter = isDark ? Color.argb(66, 16, 185, 129)
+                              : isEmerald ? Color.argb(58, 16, 185, 129)
+                              : Color.argb(34, 29, 185, 84);
+                          int haloEdge = Color.argb(0, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+                          paint.setShader(new RadialGradient(cx, cy, Math.max(1f, haloR), haloCenter, haloEdge, Shader.TileMode.CLAMP));
+                          canvas.drawRect(0, 0, w, h, paint);
+
+                          for (int i = 0; i < orbs.length; i++) {{
+                              float[] o = orbs[i];
+                              float ox = cx + (float) Math.sin(t * o[2] + o[4]) * w * o[0] + (float) Math.cos(t * 0.19 + i) * 18f * density;
+                              float oy = cy + (float) Math.cos(t * o[3] + o[5]) * h * o[1] + (float) Math.sin(t * 0.23 + i) * 16f * density;
+                              float rr = o[6] * density * (0.94f + 0.08f * (float) Math.sin(t * 1.4 + i));
+
+                              int c0;
+                              if (isDark) {{
+                                  c0 = (i % 2 == 0) ? Color.argb(88, 52, 211, 153) : Color.argb(74, 16, 185, 129);
+                              }} else if (isEmerald) {{
+                                  c0 = (i % 2 == 0) ? Color.argb(84, 16, 185, 129) : Color.argb(60, 5, 150, 105);
+                              }} else {{
+                                  c0 = (i % 2 == 0) ? Color.argb(56, 29, 185, 84) : Color.argb(64, 185, 198, 192);
+                              }}
+                              paint.setShader(new RadialGradient(ox, oy, Math.max(1f, rr), c0, haloEdge, Shader.TileMode.CLAMP));
+                              canvas.drawCircle(ox, oy, rr, paint);
+                          }}
+                          paint.setShader(null);
                       }}
-                      paint.setShader(null);
                       postInvalidateOnAnimation();
                   }}
               }}
@@ -895,6 +990,13 @@ jobs:
                       ? in.getStringExtra("sourceType")
                       : "alarm";
 
+                  // Alternate automatically per tab between Style 1 (Horloge Vivante intacte) and Style 2 (Luminous Orbs)
+                  SharedPreferences prefs = getSharedPreferences("reava_alarm_prefs", MODE_PRIVATE);
+                  String altKey = "ring_alt_v19_" + sourceType;
+                  int altCount = prefs.getInt(altKey, 0);
+                  prefs.edit().putInt(altKey, altCount + 1).apply();
+                  boolean isHorloge = (altCount % 2 == 0);
+
                   boolean isDark = "event".equals(sourceType);
                   boolean isEmerald = "group".equals(sourceType);
 
@@ -911,7 +1013,7 @@ jobs:
                           | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                   );
                   int barColor = isDark ? Color.parseColor("#081811")
-                      : isEmerald ? Color.parseColor("#EEFBF3")
+                      : isEmerald ? Color.parseColor("#F1FBF5")
                       : Color.WHITE;
                   Window window = getWindow();
                   window.setStatusBarColor(barColor);
@@ -923,7 +1025,7 @@ jobs:
                   }}
 
                   FrameLayout container = new FrameLayout(this);
-                  container.addView(new KineticClockView(this, sourceType), new FrameLayout.LayoutParams(
+                  container.addView(new KineticClockView(this, sourceType, isHorloge, fr), new FrameLayout.LayoutParams(
                       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                   ));
 
@@ -945,20 +1047,22 @@ jobs:
 
                   LinearLayout centerBox = new LinearLayout(this);
                   centerBox.setOrientation(LinearLayout.VERTICAL);
-                  centerBox.setGravity(Gravity.CENTER);
-                  centerBox.setPadding(dp(24), 0, dp(24), 0);
+                  centerBox.setGravity(isHorloge ? (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL) : Gravity.CENTER);
+                  centerBox.setPadding(dp(24), 0, dp(24), isHorloge ? dp(22) : 0);
                   LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f
                   );
                   centerBox.setLayoutParams(centerLp);
 
-                  TextView timeView = new TextView(this);
-                  timeView.setText(timeStr);
-                  timeView.setTextColor(isDark ? Color.parseColor("#F3F6F4") : isEmerald ? Color.parseColor("#0D2B1D") : Color.parseColor("#1A1A1A"));
-                  timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, fr ? 68 : 54);
-                  timeView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-                  timeView.setGravity(Gravity.CENTER);
-                  centerBox.addView(timeView);
+                  if (!isHorloge) {{
+                      TextView timeView = new TextView(this);
+                      timeView.setText(timeStr);
+                      timeView.setTextColor(isDark ? Color.parseColor("#F3F6F4") : isEmerald ? Color.parseColor("#0D2B1D") : Color.parseColor("#1A1A1A"));
+                      timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, fr ? 68 : 54);
+                      timeView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                      timeView.setGravity(Gravity.CENTER);
+                      centerBox.addView(timeView);
+                  }}
 
                   TextView titleView = new TextView(this);
                   titleView.setText(title);
@@ -975,7 +1079,7 @@ jobs:
                       notesView.setTextColor(isDark ? Color.parseColor("#B3A7F3D0") : isEmerald ? Color.parseColor("#B3065F46") : Color.parseColor("#8E8E93"));
                       notesView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                       notesView.setGravity(Gravity.CENTER);
-                      notesView.setPadding(dp(12), dp(14), dp(12), 0);
+                      notesView.setPadding(dp(12), dp(10), dp(12), 0);
                       centerBox.addView(notesView);
                   }}
                   root.addView(centerBox);
@@ -1048,7 +1152,7 @@ jobs:
           '''
           with open(ring_path, "w", encoding="utf-8") as f:
               f.write(pkg_line.strip() + "\n\n" + textwrap.dedent(ring_body).replace("{{", "{").replace("}}", "}").lstrip())
-          print("Injected v1.8 KineticClockView (3 themes), WakeLock, Overlay/FullScreen prompt, 12h AM/PM into", main_path)
+          print("Injected v1.9 dual alternating ringing screens (Intact Horloge Vivante + Orbs) into", main_path)
           PY
 
       - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)

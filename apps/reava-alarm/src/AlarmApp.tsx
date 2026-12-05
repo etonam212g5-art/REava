@@ -645,8 +645,18 @@ function TimeWheelColumn({
   );
 }
 
-/* Autonomous Fluid Orbital Spheres Canvas (inspired by REava-Lab Horloge Vivante — 3 themes by tab) */
-function KineticClockCanvas({ theme }: { theme: AlarmSourceType }) {
+/* Autonomous Kinetic Ringing Canvas: 2 alternating styles per tab ('horloge' intact REava-Lab dial with fluid 60-dot wave, or 'orbs' luminous spheres) */
+function KineticClockCanvas({
+  theme,
+  ringStyle,
+  hhmm,
+  meridiem,
+}: {
+  theme: AlarmSourceType;
+  ringStyle: 'horloge' | 'orbs';
+  hhmm: string;
+  meridiem?: 'AM' | 'PM';
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -676,57 +686,137 @@ function KineticClockCanvas({ theme }: { theme: AlarmSourceType }) {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bg = theme === 'event' ? '#081811' : theme === 'group' ? '#eefbf3' : '#ffffff';
+      const isDark = theme === 'event';
+      const isEmerald = theme === 'group';
+      const bg = isDark ? '#081811' : isEmerald ? '#f1fbf5' : '#ffffff';
+      const fg = isDark ? '#f3f6f4' : '#141715';
+      const muted = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(20,23,21,0.14)';
+      const accent = isDark || isEmerald ? '#10b981' : '#1db954';
+
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
       const cx = w * 0.5;
-      const cy = h * 0.42;
-      const pulse = 1 + 0.045 * Math.sin(t * 2.2);
+      const cy = ringStyle === 'horloge' ? h * 0.37 : h * 0.42;
 
-      // Subtle concentric breathing halo
-      const halo = ctx.createRadialGradient(cx, cy, 18, cx, cy, Math.min(w, h) * 0.52 * pulse);
-      if (theme === 'event') {
-        halo.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
-        halo.addColorStop(1, 'rgba(8, 24, 17, 0)');
-      } else if (theme === 'group') {
-        halo.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
-        halo.addColorStop(1, 'rgba(238, 251, 243, 0)');
-      } else {
-        halo.addColorStop(0, 'rgba(29, 185, 84, 0.12)');
-        halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      }
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, w, h);
+      if (ringStyle === 'horloge') {
+        const dNow = new Date();
+        const sec = dNow.getSeconds() + dNow.getMilliseconds() / 1000;
+        const min = dNow.getMinutes() + sec / 60;
+        const hr = (dNow.getHours() % 12) + min / 60;
+        const R = Math.min(w, h) * 0.33;
 
-      // Autonomous smoothly drifting orbs
-      orbs.forEach((o, idx) => {
-        const ox = cx + Math.sin(t * o.fx + o.px) * w * o.ax + Math.cos(t * 0.19 + idx) * 18;
-        const oy = cy + Math.cos(t * o.fy + o.py) * h * o.ay + Math.sin(t * 0.23 + idx) * 16;
-        const rr = o.r * (0.94 + 0.08 * Math.sin(t * 1.4 + idx));
-        const g = ctx.createRadialGradient(ox, oy, rr * 0.08, ox, oy, rr);
-        if (theme === 'event') {
-          g.addColorStop(0, idx % 2 === 0 ? `rgba(52, 211, 153, ${o.alpha + 0.12})` : `rgba(16, 185, 129, ${o.alpha + 0.1})`);
-          g.addColorStop(1, 'rgba(8, 24, 17, 0)');
-        } else if (theme === 'group') {
-          g.addColorStop(0, idx % 2 === 0 ? `rgba(16, 185, 129, ${o.alpha + 0.14})` : `rgba(5, 150, 105, ${o.alpha + 0.08})`);
-          g.addColorStop(1, 'rgba(238, 251, 243, 0)');
-        } else {
-          g.addColorStop(0, idx % 2 === 0 ? `rgba(29, 185, 84, ${o.alpha})` : `rgba(180, 195, 188, ${o.alpha + 0.06})`);
-          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        }
-        ctx.fillStyle = g;
+        // 1. Subtle concentric orbital halo
+        const grad = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * 1.28);
+        grad.addColorStop(0, isDark ? 'rgba(16, 185, 129, 0.20)' : 'rgba(29, 185, 84, 0.12)');
+        grad.addColorStop(1, 'rgba(29, 185, 84, 0)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(ox, oy, rr, 0, Math.PI * 2);
+        ctx.arc(cx, cy, R * 1.28, 0, Math.PI * 2);
         ctx.fill();
-      });
+
+        // 2. Minute ring + progress arc
+        ctx.strokeStyle = muted;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.78, -Math.PI / 2, -Math.PI / 2 + (min / 60) * Math.PI * 2);
+        ctx.stroke();
+
+        // 3. Hour arc
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.62, -Math.PI / 2, -Math.PI / 2 + (hr / 12) * Math.PI * 2);
+        ctx.stroke();
+
+        // 4. 60-dot ring with fluid autonomous rhythmic wave (NO scattered particles outside!)
+        const beat = 0.75 + 0.35 * Math.sin(t * 3.1) * Math.sin(t * 1.35);
+        for (let i = 0; i < 60; i++) {
+          const ang = (i / 60) * Math.PI * 2 - Math.PI / 2;
+          const wave =
+            (Math.sin(ang * 3 + t * 2.4) * R * 0.065 +
+              Math.cos(ang * 2 - t * 1.7) * R * 0.045) *
+            beat;
+          const tang = Math.sin(ang * 4 + t * 1.9) * R * 0.022;
+          const px = cx + Math.cos(ang) * (R + wave) - Math.sin(ang) * tang;
+          const py = cy + Math.sin(ang) * (R + wave) + Math.cos(ang) * tang;
+
+          const isCurrent = Math.floor(sec) === i;
+          const isPast = i <= sec;
+          const pr = isCurrent ? 6.5 : i % 5 === 0 ? 4.2 : 2.3;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fillStyle = isCurrent
+            ? accent
+            : isPast
+              ? isDark
+                ? 'rgba(34,211,102,0.75)'
+                : 'rgba(29,185,84,0.75)'
+              : muted;
+          ctx.fill();
+        }
+
+        // 5. Crisp digital centerpiece inside the intact dial
+        ctx.fillStyle = fg;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `300 ${Math.round(R * 0.42)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+        ctx.fillText(hhmm, cx, cy - R * 0.05);
+        ctx.fillStyle = accent;
+        ctx.font = `600 ${Math.round(R * 0.13)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+        const subLine = meridiem ? `${meridiem} · ${String(Math.floor(sec)).padStart(2, '0')} s` : `${String(Math.floor(sec)).padStart(2, '0')} s`;
+        ctx.fillText(subLine, cx, cy + R * 0.22);
+      } else {
+        const pulse = 1 + 0.045 * Math.sin(t * 2.2);
+        const halo = ctx.createRadialGradient(cx, cy, 18, cx, cy, Math.min(w, h) * 0.52 * pulse);
+        if (isDark) {
+          halo.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
+          halo.addColorStop(1, 'rgba(8, 24, 17, 0)');
+        } else if (isEmerald) {
+          halo.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
+          halo.addColorStop(1, 'rgba(241, 251, 245, 0)');
+        } else {
+          halo.addColorStop(0, 'rgba(29, 185, 84, 0.12)');
+          halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        }
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, w, h);
+
+        orbs.forEach((o, idx) => {
+          const ox = cx + Math.sin(t * o.fx + o.px) * w * o.ax + Math.cos(t * 0.19 + idx) * 18;
+          const oy = cy + Math.cos(t * o.fy + o.py) * h * o.ay + Math.sin(t * 0.23 + idx) * 16;
+          const rr = o.r * (0.94 + 0.08 * Math.sin(t * 1.4 + idx));
+          const g = ctx.createRadialGradient(ox, oy, rr * 0.08, ox, oy, rr);
+          if (isDark) {
+            g.addColorStop(0, idx % 2 === 0 ? `rgba(52, 211, 153, ${o.alpha + 0.12})` : `rgba(16, 185, 129, ${o.alpha + 0.1})`);
+            g.addColorStop(1, 'rgba(8, 24, 17, 0)');
+          } else if (isEmerald) {
+            g.addColorStop(0, idx % 2 === 0 ? `rgba(16, 185, 129, ${o.alpha + 0.14})` : `rgba(5, 150, 105, ${o.alpha + 0.08})`);
+            g.addColorStop(1, 'rgba(241, 251, 245, 0)');
+          } else {
+            g.addColorStop(0, idx % 2 === 0 ? `rgba(29, 185, 84, ${o.alpha})` : `rgba(180, 195, 188, ${o.alpha + 0.06})`);
+            g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(ox, oy, rr, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
 
       raf = requestAnimationFrame(render);
     };
 
     raf = requestAnimationFrame(render);
     return () => cancelAnimationFrame(raf);
-  }, [theme]);
+  }, [theme, ringStyle, hhmm, meridiem]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;
 }
@@ -761,6 +851,7 @@ export function AlarmApp() {
     snoozeMin: number;
     vibrate?: boolean;
     sourceType: AlarmSourceType;
+    ringStyle: 'horloge' | 'orbs';
   } | null>(null);
   const stopToneRef = useRef<(() => void) | null>(null);
   const lastTriggeredRef = useRef<string>('');
@@ -811,7 +902,7 @@ export function AlarmApp() {
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.8');
+    initTelemetry('reava-alarm', '1.9');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -986,7 +1077,13 @@ export function AlarmApp() {
     previewStopRef.current?.();
     previewStopRef.current = null;
     stopToneRef.current?.();
-    setRinging(payload);
+    let altCount = 0;
+    try {
+      altCount = parseInt(localStorage.getItem('reava_ring_alt') || '0', 10) || 0;
+      localStorage.setItem('reava_ring_alt', String(altCount + 1));
+    } catch { /* ignore */ }
+    const ringStyle: 'horloge' | 'orbs' = altCount % 2 === 0 ? 'horloge' : 'orbs';
+    setRinging({ ...payload, ringStyle });
     const bridge = getNativeBridge();
     try {
       bridge?.showRingingNotification?.(formatInlineTime(payload.time), payload.title, payload.snoozeMin, payload.notes || '', payload.sourceType);
@@ -1226,7 +1323,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.8', 'alarm_created');
+      trackEvent('reava-alarm', '1.9', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1304,7 +1401,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.8', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '1.9', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1420,7 +1517,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.8', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '1.9', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
@@ -2565,18 +2662,19 @@ export function AlarmApp() {
           </div>
         )}
 
-        {/* Autonomous Kinetic Clock Ringing Overlay (3 themes: Tab 1 White, Tab 2 Emerald, Tab 3 Dark Emerald) */}
+        {/* 2 Alternating Ringing Styles per Tab (Horloge Vivante intacte without scattered particles / Luminous Orbs) */}
         {ringing && (() => {
           const isDark = ringing.sourceType === 'event';
           const isEmerald = ringing.sourceType === 'group';
+          const isHorloge = ringing.ringStyle === 'horloge';
           const ft = formatDisplayTime(ringing.time);
           return (
             <div
               className={`fixed inset-0 z-[60] flex flex-col items-center justify-between overflow-hidden ${
-                isDark ? 'bg-[#081811] text-[#f3f6f4]' : isEmerald ? 'bg-[#eefbf3] text-[#0d2b1d]' : 'bg-white text-[#1a1a1a]'
+                isDark ? 'bg-[#081811] text-[#f3f6f4]' : isEmerald ? 'bg-[#f1fbf5] text-[#141715]' : 'bg-white text-[#1a1a1a]'
               }`}
             >
-              <KineticClockCanvas theme={ringing.sourceType} />
+              <KineticClockCanvas theme={ringing.sourceType} ringStyle={ringing.ringStyle} hhmm={ft.main} meridiem={ft.meridiem} />
 
               <div className="relative z-10 pt-12 text-center">
                 <span className={`text-[12.5px] font-medium tracking-[0.18em] uppercase ${isDark ? 'text-emerald-300/80' : isEmerald ? 'text-emerald-800/70' : 'text-[#8e8e93]'}`}>
@@ -2584,15 +2682,17 @@ export function AlarmApp() {
                 </span>
               </div>
 
-              <div className="relative z-10 text-center space-y-2 max-w-xs px-6">
-                <div className="flex items-baseline justify-center gap-2 reava-tabular leading-none">
-                  <span className="text-[68px] font-light tracking-tight">{ft.main}</span>
-                  {ft.meridiem && (
-                    <span className={`text-[22px] font-medium ${isDark ? 'text-emerald-300' : 'text-[#1db954]'}`}>
-                      {ft.meridiem}
-                    </span>
-                  )}
-                </div>
+              <div className={`relative z-10 text-center space-y-2 max-w-xs px-6 ${isHorloge ? 'mt-auto mb-6' : ''}`}>
+                {!isHorloge && (
+                  <div className="flex items-baseline justify-center gap-2 reava-tabular leading-none">
+                    <span className="text-[68px] font-light tracking-tight">{ft.main}</span>
+                    {ft.meridiem && (
+                      <span className={`text-[22px] font-medium ${isDark ? 'text-emerald-300' : 'text-[#1db954]'}`}>
+                        {ft.meridiem}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div className={`text-[19px] font-medium pt-1 ${isDark ? 'text-emerald-100' : isEmerald ? 'text-emerald-950' : 'text-neutral-700'}`}>
                   {ringing.title}
                 </div>

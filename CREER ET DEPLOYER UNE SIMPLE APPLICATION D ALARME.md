@@ -3,7 +3,7 @@
 **Projet** : REava Alarme (Android APK + Web PWA)  
 **Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
 **Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
-**Dernière version documentée** : `v1.8`
+**Dernière version documentée** : `v1.9`
 
 ---
 
@@ -144,6 +144,15 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
     - Onglet 3 (`Événements`) : **Sombre & Émeraude**
   - **Autorisations demandées dès la première ouverture + WakeLock exact** : demande propre d'affichage par-dessus les autres applications (`SYSTEM_ALERT_WINDOW` / `USE_FULL_SCREEN_INTENT`) dès le premier lancement (comme les notifications) et acquisition immédiate d'un `WakeLock` dans `ReavaAlarmReceiver` pour éliminer les délais de réveil en veille.
 - **Amélioration obtenue** : Expérience tactile et visuelle signature, zéro délai au déclenchement et respect complet des conventions horaires françaises et anglaises.
+
+---
+
+### Étape 10 : Horloge Vivante intacte (sans particules éparpillées) + 2 styles alternés par onglet (`v1.9`)
+- **Ajustement demandé après validation visuelle** :
+  - Conserver l'image intacte de l'**Horloge Vivante** de `REava-Lab` (anneau de 60 points gravitationnels, arcs heures/minutes, halo central et heure digitale) sans aucune particule éparpillée autour.
+  - Animer l'anneau de 60 points avec une onde fluide rythmique et organique (sans demander la permission Microphone).
+  - Garder aussi le style **Sphères lumineuses** de la v1.8 afin d'offrir **2 écrans d'alarme qui alternent automatiquement par onglet**, chacun dans sa palette dédiée (**Blanc** pour `Alarme`, **Émeraude** pour `Groupes`, **Sombre & Émeraude** pour `Événements`).
+- **Amélioration obtenue** : 6 combinaisons vivantes et calmes (3 couleurs × 2 styles) sans aucun menu de réglage supplémentaire.
 
 ---
 
