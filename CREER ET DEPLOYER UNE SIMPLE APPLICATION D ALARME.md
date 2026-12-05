@@ -3,7 +3,7 @@
 **Projet** : REava Alarme (Android APK + Web PWA)  
 **Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
 **Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
-**Dernière version documentée** : `v2.0`
+**Dernière version documentée** : `v2.1`
 
 ---
 

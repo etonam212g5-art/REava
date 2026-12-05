@@ -100,6 +100,7 @@ interface NativeAlarmBridge {
   isNativeRinging?: () => boolean;
   openOverlaySettings?: () => void;
   setSystemBarTheme?: (dark: boolean) => void;
+  requestNotificationsPermission?: () => void;
 }
 
 function getNativeBridge(): NativeAlarmBridge | null {
@@ -829,8 +830,14 @@ export function AlarmApp() {
   const [toneManifest, setToneManifest] = useState<Record<string, string>>({});
   const [deviceTones, setDeviceTones] = useState<{ id: string; label: string; kind?: 'alarm' | 'ringtone' }[]>(DEFAULT_DEVICE_TONES);
 
-  // v2.0 Splash Screen (~0.75s brand reveal + smooth fade), Theme (Clair default), Settings & Privacy
-  const [splashPhase, setSplashPhase] = useState<'show' | 'fade' | 'gone'>('show');
+  // v2.1 Splash Screen (1.7s ONLY on first launch, then smooth fade; notifications requested after entering app)
+  const [splashPhase, setSplashPhase] = useState<'show' | 'fade' | 'gone'>(() => {
+    try {
+      return localStorage.getItem('reava_alarm_splash_seen') === '1' ? 'gone' : 'show';
+    } catch {
+      return 'show';
+    }
+  });
   const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'auto'>(() => {
     try {
       const v = localStorage.getItem('reava_alarm_theme');
@@ -917,13 +924,24 @@ export function AlarmApp() {
   const [evOccurrenceSheetOpen, setEvOccurrenceSheetOpen] = useState(false);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setSplashPhase('fade'), 700);
-    const t2 = setTimeout(() => setSplashPhase('gone'), 1050);
+    if (splashPhase === 'gone') {
+      const tNotif = setTimeout(() => {
+        try {
+          getNativeBridge()?.requestNotificationsPermission?.();
+        } catch { /* ignore */ }
+      }, 400);
+      return () => clearTimeout(tNotif);
+    }
+    try {
+      localStorage.setItem('reava_alarm_splash_seen', '1');
+    } catch { /* ignore */ }
+    const t1 = setTimeout(() => setSplashPhase('fade'), 1700);
+    const t2 = setTimeout(() => setSplashPhase('gone'), 2050);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, []);
+  }, [splashPhase === 'gone']);
 
   useEffect(() => {
     try {
@@ -946,7 +964,7 @@ export function AlarmApp() {
   }, [themeMode]);
 
   useEffect(() => {
-    initTelemetry('reava-alarm', '2.0');
+    initTelemetry('reava-alarm', '2.1');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -1379,7 +1397,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '2.0', 'alarm_created');
+      trackEvent('reava-alarm', '2.1', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1457,7 +1475,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '2.0', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '2.1', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1573,7 +1591,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '2.0', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '2.1', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 

@@ -173,7 +173,7 @@ export const DICT = {
     displayOverApps: 'Afficher par-dessus les applis',
     privacyPolicy: 'Politique de confidentialité',
     aboutLabel: 'À propos',
-    aboutSub: 'Version 2.0 · © REava Alarme',
+    aboutSub: 'Version 2.1 · © REava Alarme',
     privacyFooter: '© REava Alarme · 2026',
     privacyBlocks: [
       {
@@ -185,11 +185,7 @@ export const DICT = {
         p: "Les autorisations (notifications, alarmes exactes et affichage optionnel) servent uniquement à faire sonner vos alarmes à l'heure précise. REava Alarme ne lit jamais vos messages, vos photos ni vos autres applications.",
       },
       {
-        h: '3. Amélioration et stabilité',
-        p: "Aucune donnée personnelle (nom, contact, message ou contenu d'alarme) n'est jamais collectée. Seules des informations techniques anonymes liées à la version de l'application servent à garantir sa stabilité.",
-      },
-      {
-        h: '4. Aucune publicité, aucune revente',
+        h: '3. Aucune publicité, aucune revente',
         p: 'REava Alarme ne contient aucune publicité et ne vend aucune donnée à des tiers.',
       },
     ],
@@ -298,7 +294,7 @@ export const DICT = {
     displayOverApps: 'Display over other apps',
     privacyPolicy: 'Privacy policy',
     aboutLabel: 'About',
-    aboutSub: 'Version 2.0 · © REava Alarm',
+    aboutSub: 'Version 2.1 · © REava Alarm',
     privacyFooter: '© REava Alarm · 2026',
     privacyBlocks: [
       {
@@ -310,11 +306,7 @@ export const DICT = {
         p: 'Permissions (notifications, exact alarms and optional overlay) are used solely to ring your alarms on time. REava Alarm never reads your messages, photos or other apps.',
       },
       {
-        h: '3. Stability and improvements',
-        p: 'No personal data (name, contacts, messages or alarm content) is ever collected. Only anonymous technical version signals are used to ensure app stability.',
-      },
-      {
-        h: '4. No ads, no data selling',
+        h: '3. No ads, no data selling',
         p: 'REava Alarm contains zero ads and never sells any data to third parties.',
       },
     ],

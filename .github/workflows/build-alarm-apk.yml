@@ -173,7 +173,6 @@ jobs:
                   activeRef = new WeakReference<>(this);
                   setVolumeControlStream(AudioManager.STREAM_ALARM);
                   applyPureWhiteSystemBars();
-                  requestNotifPermissionIfNeeded();
                   loadDeviceAlarms();
                   if (this.bridge != null && this.bridge.getWebView() != null) {{
                       this.bridge.getWebView().setOverScrollMode(View.OVER_SCROLL_ALWAYS);
@@ -379,6 +378,11 @@ jobs:
                   @JavascriptInterface
                   public void setSystemBarTheme(final boolean dark) {{
                       runOnUiThread(() -> applySystemBarTheme(dark));
+                  }}
+
+                  @JavascriptInterface
+                  public void requestNotificationsPermission() {{
+                      runOnUiThread(() -> requestNotifPermissionIfNeeded());
                   }}
 
                   @JavascriptInterface
