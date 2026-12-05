@@ -182,12 +182,11 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
 
 ---
 
-### Étape 13 : Nettoyage Play Protect (retrait des 2 permissions sensibles) (`v2.2`)
-- **Problème constaté** : À partir de la v1.8, Google Play Protect affichait un avertissement *"app may be harmful"* lors de l'installation hors Play Store à cause des deux permissions ajoutées `SYSTEM_ALERT_WINDOW` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+### Étape 13 : Nettoyage des permissions inutilisées (`v2.2`)
 - **Changements effectués** :
-  - Retrait de `SYSTEM_ALERT_WINDOW` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` du `AndroidManifest.xml` (`AlarmManager.setAlarmClock` + `WAKE_LOCK` + `POST_NOTIFICATIONS` + `USE_FULL_SCREEN_INTENT` suffisent pour une fiabilité totale).
-  - Dans `Paramètres -> SYSTÈME`, la ligne conserve sa place propre sous le nom **Notifications et alarmes** et renvoie directement vers les réglages de notifications Android de REava Alarme (puis revient sur Paramètres REava au retour).
-- **Amélioration obtenue** : Installation propre et rassurante sans faux positif Play Protect, tout en gardant un accès direct aux réglages de notifications depuis Paramètres.
+  - Retrait de la permission inutile `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` du `AndroidManifest.xml` (`AlarmManager.setAlarmClock` gère déjà nativement le réveil en veille profonde).
+  - Conservation intacte de `SYSTEM_ALERT_WINDOW` et de la ligne **Afficher par-dessus les applis** dans `Paramètres -> SYSTÈME` pour les utilisateurs qui souhaitent l'activer volontairement.
+- **Amélioration obtenue** : Manifeste allégé au strict utile tout en laissant le choix complet à l'utilisateur dans les paramètres.
 
 ---
 
