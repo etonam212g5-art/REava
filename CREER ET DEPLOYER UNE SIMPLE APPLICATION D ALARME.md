@@ -3,7 +3,7 @@
 **Projet** : REava Alarme (Android APK + Web PWA)  
 **Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
 **Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
-**Dernière version documentée** : `v2.1`
+**Dernière version documentée** : `v2.2`
 
 ---
 
@@ -179,6 +179,15 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
   - **Politique de confidentialité épurée en 3 points** : 1. Vos données restent chez vous, 2. Autorisations du téléphone, 3. Aucune publicité, aucune revente (`© REava Alarme · 2026`).
   - **Règle de notification intelligente (héritée de la v1.9.1)** : pas de bandeau de notification en haut si le téléphone est déjà déverrouillé sur REava (prise d'écran directe) ; notification haute priorité + prise d'écran si une autre application est ouverte ou si l'écran est verrouillé.
 - **Amélioration obtenue** : Une première impression posée, une confiance immédiate et une application d'alarme complète prête pour la diffusion large.
+
+---
+
+### Étape 13 : Nettoyage Play Protect (retrait des 2 permissions sensibles) (`v2.2`)
+- **Problème constaté** : À partir de la v1.8, Google Play Protect affichait un avertissement *"app may be harmful"* lors de l'installation hors Play Store à cause des deux permissions ajoutées `SYSTEM_ALERT_WINDOW` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- **Changements effectués** :
+  - Retrait de `SYSTEM_ALERT_WINDOW` et `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` du `AndroidManifest.xml` (`AlarmManager.setAlarmClock` + `WAKE_LOCK` + `POST_NOTIFICATIONS` + `USE_FULL_SCREEN_INTENT` suffisent pour une fiabilité totale).
+  - Dans `Paramètres -> SYSTÈME`, la ligne conserve sa place propre sous le nom **Notifications et alarmes** et renvoie directement vers les réglages de notifications Android de REava Alarme (puis revient sur Paramètres REava au retour).
+- **Amélioration obtenue** : Installation propre et rassurante sans faux positif Play Protect, tout en gardant un accès direct aux réglages de notifications depuis Paramètres.
 
 ---
 

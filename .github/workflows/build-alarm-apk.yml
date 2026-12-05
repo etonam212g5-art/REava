@@ -63,8 +63,6 @@ jobs:
               '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
               '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
-              '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
-              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
           ]
           inject = "\n    ".join(x for x in perms if x not in txt)
           txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
@@ -389,11 +387,19 @@ jobs:
                   public void openOverlaySettings() {{
                       runOnUiThread(() -> {{
                           try {{
-                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
-                                  Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-                                  startActivity(intent);
+                              Intent intent;
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                                  intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                                  intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                              }} else {{
+                                  intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
                               }}
-                          }} catch (Exception ignored) {{}}
+                              startActivity(intent);
+                          }} catch (Exception e) {{
+                              try {{
+                                  startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                              }} catch (Exception ignored) {{}}
+                          }}
                       }});
                   }}
 

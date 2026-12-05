@@ -964,7 +964,7 @@ export function AlarmApp() {
   }, [themeMode]);
 
   useEffect(() => {
-    initTelemetry('reava-alarm', '2.1');
+    initTelemetry('reava-alarm', '2.2');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -1397,7 +1397,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '2.1', 'alarm_created');
+      trackEvent('reava-alarm', '2.2', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1475,7 +1475,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '2.1', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '2.2', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1591,7 +1591,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '2.1', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '2.2', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 

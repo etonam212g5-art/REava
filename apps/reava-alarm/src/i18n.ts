@@ -170,10 +170,10 @@ export const DICT = {
     langAuto: 'Automatique',
     langFr: 'Français',
     langEn: 'English',
-    displayOverApps: 'Afficher par-dessus les applis',
+    displayOverApps: 'Notifications et alarmes',
     privacyPolicy: 'Politique de confidentialité',
     aboutLabel: 'À propos',
-    aboutSub: 'Version 2.1 · © REava Alarme',
+    aboutSub: 'Version 2.2 · © REava Alarme',
     privacyFooter: '© REava Alarme · 2026',
     privacyBlocks: [
       {
@@ -291,10 +291,10 @@ export const DICT = {
     langAuto: 'Automatic',
     langFr: 'Français',
     langEn: 'English',
-    displayOverApps: 'Display over other apps',
+    displayOverApps: 'Notifications & alarms',
     privacyPolicy: 'Privacy policy',
     aboutLabel: 'About',
-    aboutSub: 'Version 2.1 · © REava Alarm',
+    aboutSub: 'Version 2.2 · © REava Alarm',
     privacyFooter: '© REava Alarm · 2026',
     privacyBlocks: [
       {
