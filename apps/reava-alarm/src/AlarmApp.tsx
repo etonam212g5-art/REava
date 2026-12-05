@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronRight, FileText
+  AlarmClock, Layers, Calendar, Plus, Trash2, Volume2, X, Check, ArrowLeft, ChevronLeft, ChevronRight, FileText
 } from 'lucide-react';
 import { ReavaLogo, dbGet, dbSet, initTelemetry, trackEvent } from '@reava/core';
-import { T, IS_12H, DAY_LABELS, DAY_SHORT, MONTH_FULL, MONTH_SHORT, MONTH_DATE, formatDisplayTime, formatInlineTime } from './i18n';
+import { T, IS_12H, DAY_LABELS, DAY_SHORT, MONTH_FULL, MONTH_SHORT, MONTH_DATE, formatDisplayTime, formatInlineTime, LangPref, getStoredLangPref } from './i18n';
 
 type BuiltinToneId =
   | 'silent'
@@ -98,6 +98,8 @@ interface NativeAlarmBridge {
   showRingingNotification?: (timeStr: string, title: string, snoozeMin: number, notes: string, sourceType?: AlarmSourceType) => void;
   dismissRingingNotification?: () => void;
   isNativeRinging?: () => boolean;
+  openOverlaySettings?: () => void;
+  setSystemBarTheme?: (dark: boolean) => void;
 }
 
 function getNativeBridge(): NativeAlarmBridge | null {
@@ -825,7 +827,21 @@ export function AlarmApp() {
   const [tab, setTab] = useState<'alarms' | 'groups' | 'events'>('alarms');
   const [now, setNow] = useState(() => new Date());
   const [toneManifest, setToneManifest] = useState<Record<string, string>>({});
-  const [deviceTones, setDeviceTones] = useState<{ id: string; label: string }[]>(DEFAULT_DEVICE_TONES);
+  const [deviceTones, setDeviceTones] = useState<{ id: string; label: string; kind?: 'alarm' | 'ringtone' }[]>(DEFAULT_DEVICE_TONES);
+
+  // v2.0 Splash Screen (~0.75s brand reveal + smooth fade), Theme (Clair default), Settings & Privacy
+  const [splashPhase, setSplashPhase] = useState<'show' | 'fade' | 'gone'>('show');
+  const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'auto'>(() => {
+    try {
+      const v = localStorage.getItem('reava_alarm_theme');
+      if (v === 'light' || v === 'dark' || v === 'auto') return v;
+    } catch { /* ignore */ }
+    return 'light';
+  });
+  const [langPref, setLangPref] = useState<LangPref>(() => getStoredLangPref());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
 
   const loadState = () => {
     try {
@@ -901,8 +917,36 @@ export function AlarmApp() {
   const [evOccurrenceSheetOpen, setEvOccurrenceSheetOpen] = useState(false);
 
   useEffect(() => {
-    document.documentElement.classList.remove('dark');
-    initTelemetry('reava-alarm', '1.9.1');
+    const t1 = setTimeout(() => setSplashPhase('fade'), 700);
+    const t2 = setTimeout(() => setSplashPhase('gone'), 1050);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('reava_alarm_theme', themeMode);
+    } catch { /* ignore */ }
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = themeMode === 'dark' || (themeMode === 'auto' && Boolean(mq?.matches));
+      document.documentElement.classList.toggle('reava-dark', dark);
+      document.documentElement.classList.toggle('dark', dark);
+      try {
+        getNativeBridge()?.setSystemBarTheme?.(dark);
+      } catch { /* ignore */ }
+    };
+    apply();
+    if (themeMode === 'auto' && mq?.addEventListener) {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
+    initTelemetry('reava-alarm', '2.0');
 
     // Load bundled real audio manifest
     fetch('./tones/manifest.json')
@@ -912,22 +956,25 @@ export function AlarmApp() {
       })
       .catch(() => {});
 
-    // Merge real native Android alarm list if running inside REava-Alarme.apk
+    // Merge real native Android alarm + ringtone list if running inside REava-Alarme.apk
     const bridge = getNativeBridge();
     if (bridge?.listAlarms) {
       try {
-        const parsed = JSON.parse(bridge.listAlarms()) as { title: string }[];
+        const parsed = JSON.parse(bridge.listAlarms()) as { title: string; kind?: 'alarm' | 'ringtone' }[];
         if (Array.isArray(parsed) && parsed.length > 0) {
           const seen = new Set<string>(['silent', 'default']);
-          const nativeList: { id: string; label: string }[] = [
-            { id: 'silent', label: T.silent },
-            { id: 'default', label: T.defaultTone },
+          const nativeList: { id: string; label: string; kind?: 'alarm' | 'ringtone' }[] = [
+            { id: 'silent', label: T.silent, kind: 'alarm' },
+            { id: 'default', label: T.defaultTone, kind: 'alarm' },
           ];
           parsed.forEach((item) => {
+            const kind: 'alarm' | 'ringtone' = item.kind === 'ringtone' ? 'ringtone' : 'alarm';
             const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-            if (slug && !seen.has(slug)) {
+            const key = `${kind}_${slug}`;
+            if (slug && !seen.has(slug) && !seen.has(key)) {
               seen.add(slug);
-              nativeList.push({ id: slug, label: item.title });
+              seen.add(key);
+              nativeList.push({ id: slug, label: item.title, kind });
             }
           });
           setDeviceTones(nativeList);
@@ -1110,6 +1157,18 @@ export function AlarmApp() {
   const backHandlerRef = useRef<() => boolean>(() => false);
   backHandlerRef.current = () => {
     if (ringing) return true;
+    if (privacyOpen) {
+      setPrivacyOpen(false);
+      return true;
+    }
+    if (langSheetOpen) {
+      setLangSheetOpen(false);
+      return true;
+    }
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return true;
+    }
     if (soundPickerTarget) {
       closeSoundPicker();
       return true;
@@ -1320,7 +1379,7 @@ export function AlarmApp() {
           },
         ].sort((a, b) => a.time.localeCompare(b.time))
       );
-      trackEvent('reava-alarm', '1.9.1', 'alarm_created');
+      trackEvent('reava-alarm', '2.0', 'alarm_created');
     }
     setAlarmModalOpen(false);
     setAlarmOpenedFromGroup(false);
@@ -1398,7 +1457,7 @@ export function AlarmApp() {
     const updatedGroup: AlarmGroup = { id, name: grpName.trim() || T.groupDefaultName, tone: grpTone, enabled };
 
     setGroups((prev) => (editingGroupId ? prev.map((g) => (g.id === id ? updatedGroup : g)) : [updatedGroup, ...prev]));
-    if (!editingGroupId) trackEvent('reava-alarm', '1.9.1', 'group_created', { mode: grpMode });
+    if (!editingGroupId) trackEvent('reava-alarm', '2.0', 'group_created', { mode: grpMode });
 
     if (grpMode === 'select') {
       const draftIds = new Set(grpDraftAlarms.map((d) => d.id));
@@ -1514,7 +1573,7 @@ export function AlarmApp() {
         ...prev,
       ]);
     }
-    if (!editingEventId) trackEvent('reava-alarm', '1.9.1', 'event_created', { recurrence: evRecurrence });
+    if (!editingEventId) trackEvent('reava-alarm', '2.0', 'event_created', { recurrence: evRecurrence });
     setEventModalOpen(false);
   };
 
@@ -1565,9 +1624,16 @@ export function AlarmApp() {
   return (
     <div className="w-full h-full flex items-center justify-center bg-white sm:bg-[#f2f2f2]">
       <div className="w-full h-full sm:max-w-[418px] sm:max-h-[835px] sm:rounded-[26px] sm:border sm:border-neutral-200 bg-white text-[#1a1a1a] flex flex-col overflow-hidden sm:shadow-xl relative text-[97%]">
-        {/* Ultra-clean REava Header (+ moved to thumb-friendly white floating circle at bottom-right) */}
+        {/* Ultra-clean REava Header (tap REava logo to open subtle v2.0 Settings) */}
         <header className="px-5 pt-3.5 pb-2.5 bg-white border-b border-neutral-100 flex items-center justify-between shrink-0">
-          <ReavaLogo size={24} subtitle={T.appSubtitle} />
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label={T.settingsTitle}
+            className="text-left active:opacity-70 transition"
+          >
+            <ReavaLogo size={24} subtitle={T.appSubtitle} />
+          </button>
         </header>
 
         {/* Main Content with silky elastic overscroll */}
@@ -2636,25 +2702,55 @@ export function AlarmApp() {
 
               <div className="pt-5 pb-2 text-[13px] text-[#9e9e9e]">{T.deviceSounds}</div>
               <div>
-                {deviceTones.map((t) => {
-                  const selected = activePickerTone === t.id;
-                  return (
-                    <button
-                      type="button"
-                      key={t.id}
-                      onClick={() => void handleSelectSound(t.id)}
-                      className="w-full py-4 flex items-center justify-between gap-3 text-left active:bg-neutral-50 transition"
-                    >
-                      <span className="text-[16px] text-[#1a1a1a]">{t.label}</span>
-                      <span
-                        className={`w-[21px] h-[21px] rounded-full shrink-0 transition ${
-                          selected ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
+                {deviceTones
+                  .filter((t) => t.kind !== 'ringtone')
+                  .map((t) => {
+                    const selected = activePickerTone === t.id;
+                    return (
+                      <button
+                        type="button"
+                        key={t.id}
+                        onClick={() => void handleSelectSound(t.id)}
+                        className="w-full py-4 flex items-center justify-between gap-3 text-left active:bg-neutral-50 transition"
+                      >
+                        <span className="text-[16px] text-[#1a1a1a]">{t.label}</span>
+                        <span
+                          className={`w-[21px] h-[21px] rounded-full shrink-0 transition ${
+                            selected ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
               </div>
+
+              {deviceTones.some((t) => t.kind === 'ringtone') && (
+                <>
+                  <div className="pt-5 pb-2 text-[13px] text-[#9e9e9e]">{T.phoneRingtones}</div>
+                  <div>
+                    {deviceTones
+                      .filter((t) => t.kind === 'ringtone')
+                      .map((t) => {
+                        const selected = activePickerTone === t.id;
+                        return (
+                          <button
+                            type="button"
+                            key={t.id}
+                            onClick={() => void handleSelectSound(t.id)}
+                            className="w-full py-4 flex items-center justify-between gap-3 text-left active:bg-neutral-50 transition"
+                          >
+                            <span className="text-[16px] text-[#1a1a1a]">{t.label}</span>
+                            <span
+                              className={`w-[21px] h-[21px] rounded-full shrink-0 transition ${
+                                selected ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -2734,6 +2830,203 @@ export function AlarmApp() {
             </div>
           );
         })()}
+
+        {/* FULL-SCREEN 5: REava v2.0 Settings (Option B révisée — tap REava logo in header) */}
+        {settingsOpen && (
+          <div className="absolute inset-0 z-[50] bg-white text-[#1a1a1a] flex flex-col">
+            <header className="px-4 py-3.5 flex items-center gap-3 shrink-0 bg-white">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label={T.back}
+                className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
+              >
+                <ChevronLeft className="w-6 h-6 stroke-[1.9]" />
+              </button>
+              <h2 className="text-[19px] font-semibold text-[#1a1a1a]">{T.settingsTitle}</h2>
+            </header>
+
+            <div className="flex-1 overflow-y-auto pb-10">
+              {/* APPARENCE (rounded preview cards kept!) */}
+              <div className="px-5 pt-4 pb-6">
+                <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#9e9e9e] pb-3">
+                  {T.appearanceSection}
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  {(
+                    [
+                      { id: 'light', label: T.themeLight },
+                      { id: 'dark', label: T.themeDark },
+                      { id: 'auto', label: T.themeAuto },
+                    ] as const
+                  ).map((item) => {
+                    const active = themeMode === item.id;
+                    return (
+                      <button
+                        type="button"
+                        key={item.id}
+                        onClick={() => setThemeMode(item.id)}
+                        className={`rounded-[18px] p-2.5 bg-[#fafafa] transition flex flex-col items-center gap-2 ${
+                          active ? 'border-[2.5px] border-[#1db954]' : 'border border-neutral-200'
+                        }`}
+                      >
+                        <div
+                          className={`w-full h-[64px] rounded-[11px] border border-neutral-200 overflow-hidden relative flex flex-col justify-center px-2.5 ${
+                            item.id === 'dark'
+                              ? 'reava-keep-dark-preview'
+                              : 'reava-keep-light-preview'
+                          }`}
+                        >
+                          {item.id === 'auto' && (
+                            <div className="absolute inset-y-0 right-0 w-1/2 reava-keep-dark-preview pointer-events-none" />
+                          )}
+                          <span className="relative z-10 text-[13px] font-semibold reava-tabular text-left leading-none">
+                            06:40
+                          </span>
+                          <span className="relative z-10 mt-1.5 w-6 h-2.5 rounded-full bg-[#1db954]" />
+                        </div>
+                        <span className={`text-[13px] font-medium ${active ? 'text-[#1db954]' : 'text-[#1a1a1a]'}`}>
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* SYSTÈME (full edge-to-edge straight rectangular rows, NO ">" arrows, NO subtitles except À propos) */}
+              <div className="pt-2">
+                <div className="px-5 pb-2.5 text-[11.5px] font-semibold uppercase tracking-wider text-[#9e9e9e]">
+                  {T.systemSection}
+                </div>
+                <div className="border-y border-neutral-200 divide-y divide-neutral-200">
+                  <button
+                    type="button"
+                    onClick={() => setLangSheetOpen(true)}
+                    className="w-full px-5 py-4 bg-white active:bg-neutral-50 flex items-center justify-between text-left transition"
+                  >
+                    <span className="text-[15.5px] text-[#1a1a1a]">{T.languageLabel}</span>
+                    <span className="text-[13.5px] text-[#9e9e9e]">
+                      {langPref === 'auto' ? T.langAuto : langPref === 'fr' ? T.langFr : T.langEn}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        getNativeBridge()?.openOverlaySettings?.();
+                      } catch { /* ignore */ }
+                    }}
+                    className="w-full px-5 py-4 bg-white active:bg-neutral-50 flex items-center justify-between text-left transition"
+                  >
+                    <span className="text-[15.5px] text-[#1a1a1a]">{T.displayOverApps}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPrivacyOpen(true)}
+                    className="w-full px-5 py-4 bg-white active:bg-neutral-50 flex items-center justify-between text-left transition"
+                  >
+                    <span className="text-[15.5px] text-[#1a1a1a]">{T.privacyPolicy}</span>
+                  </button>
+
+                  <div className="w-full px-5 py-4 bg-white text-left">
+                    <div className="text-[15.5px] text-[#1a1a1a]">{T.aboutLabel}</div>
+                    <div className="text-[12px] text-[#9e9e9e] mt-0.5">{T.aboutSub}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Language Picker Rounded Sheet */}
+            {langSheetOpen && (
+              <div className="absolute inset-0 z-[56] bg-black/35 flex items-end justify-center p-4" onClick={() => setLangSheetOpen(false)}>
+                <div onClick={(e) => e.stopPropagation()} className="w-full rounded-[26px] bg-white overflow-hidden shadow-2xl">
+                  <div className="px-6 pt-5 pb-2">
+                    <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{T.languageLabel}</h3>
+                  </div>
+                  <div className="px-6">
+                    {(
+                      [
+                        { id: 'auto', label: T.langAuto },
+                        { id: 'fr', label: T.langFr },
+                        { id: 'en', label: T.langEn },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        onClick={() => {
+                          setLangPref(opt.id);
+                          try {
+                            localStorage.setItem('reava_alarm_lang', opt.id);
+                          } catch { /* ignore */ }
+                          setLangSheetOpen(false);
+                          window.location.reload();
+                        }}
+                        className="w-full py-3.5 flex items-center justify-between text-left"
+                      >
+                        <span className="text-[15.5px] text-[#1a1a1a]">{opt.label}</span>
+                        <span className={`w-[21px] h-[21px] rounded-full ${langPref === opt.id ? 'border-[5.5px] border-[#1db954] bg-white' : 'border-[1.5px] border-[#c7c7cc] bg-white'}`} />
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLangSheetOpen(false)}
+                    className="w-full py-4 border-t border-neutral-100 text-center text-[15px] font-medium text-[#1a1a1a] active:bg-neutral-50"
+                  >
+                    {T.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* FULL-SCREEN 6: Structured 1-Screen Privacy Policy (Back returns to Settings) */}
+        {privacyOpen && (
+          <div className="absolute inset-0 z-[58] bg-white text-[#1a1a1a] flex flex-col">
+            <header className="px-4 py-3.5 border-b border-neutral-100 flex items-center gap-3 shrink-0 bg-white">
+              <button
+                type="button"
+                onClick={() => setPrivacyOpen(false)}
+                aria-label={T.back}
+                className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-[#1a1a1a]"
+              >
+                <ChevronLeft className="w-6 h-6 stroke-[1.9]" />
+              </button>
+              <h2 className="text-[17.5px] font-semibold text-[#1a1a1a]">{T.privacyPolicy}</h2>
+            </header>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+              {T.privacyBlocks.map((b) => (
+                <div key={b.h} className="space-y-1.5">
+                  <h3 className="text-[14px] font-semibold text-[#15803d]">{b.h}</h3>
+                  <p className="text-[13px] text-[#525252] leading-relaxed">{b.p}</p>
+                </div>
+              ))}
+            </div>
+
+            <footer className="py-4 border-t border-neutral-100 text-center text-[12px] text-[#9e9e9e] shrink-0">
+              {T.privacyFooter}
+            </footer>
+          </div>
+        )}
+
+        {/* Smooth 0.7s Brand Launch Splash Screen (large centered REava logo fading smoothly into alarms) */}
+        {splashPhase !== 'gone' && (
+          <div
+            className={`absolute inset-0 z-[80] bg-white flex flex-col items-center justify-center transition-opacity duration-300 pointer-events-none ${
+              splashPhase === 'fade' ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
+            <div className="scale-[1.45]">
+              <ReavaLogo size={36} subtitle={T.appSubtitle} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

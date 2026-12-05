@@ -1,6 +1,7 @@
 export type AppLang = 'fr' | 'en';
+export type LangPref = 'auto' | 'fr' | 'en';
 
-export function detectAppLang(): AppLang {
+export function detectSystemLang(): AppLang {
   try {
     const raw = (navigator.language || (navigator.languages && navigator.languages[0]) || 'fr').toLowerCase();
     return raw.startsWith('fr') ? 'fr' : 'en';
@@ -9,15 +10,27 @@ export function detectAppLang(): AppLang {
   }
 }
 
-export const LANG: AppLang = detectAppLang();
+export function getStoredLangPref(): LangPref {
+  try {
+    const v = localStorage.getItem('reava_alarm_lang');
+    if (v === 'fr' || v === 'en' || v === 'auto') return v;
+  } catch { /* ignore */ }
+  return 'auto';
+}
+
+export function resolveLang(pref: LangPref = getStoredLangPref()): AppLang {
+  return pref === 'auto' ? detectSystemLang() : pref;
+}
+
+export const LANG: AppLang = resolveLang();
 export const IS_12H: boolean = LANG === 'en';
 
-export function formatDisplayTime(hhmm: string): { main: string; meridiem?: 'AM' | 'PM' } {
+export function formatDisplayTime(hhmm: string, is12h: boolean = IS_12H): { main: string; meridiem?: 'AM' | 'PM' } {
   const [rawH, rawM] = (hhmm || '00:00').split(':').map(Number);
   const h = isNaN(rawH) ? 0 : ((rawH % 24) + 24) % 24;
   const m = isNaN(rawM) ? 0 : ((rawM % 60) + 60) % 60;
   const mm = String(m).padStart(2, '0');
-  if (!IS_12H) {
+  if (!is12h) {
     return { main: `${String(h).padStart(2, '0')}:${mm}` };
   }
   const meridiem: 'AM' | 'PM' = h >= 12 ? 'PM' : 'AM';
@@ -25,8 +38,8 @@ export function formatDisplayTime(hhmm: string): { main: string; meridiem?: 'AM'
   return { main: `${String(h12).padStart(2, '0')}:${mm}`, meridiem };
 }
 
-export function formatInlineTime(hhmm: string): string {
-  const { main, meridiem } = formatDisplayTime(hhmm);
+export function formatInlineTime(hhmm: string, is12h: boolean = IS_12H): string {
+  const { main, meridiem } = formatDisplayTime(hhmm, is12h);
   return meridiem ? `${main} ${meridiem}` : main;
 }
 
@@ -55,7 +68,7 @@ export const MONTH_DATE_BY_LANG: Record<AppLang, string[]> = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
 };
 
-const DICT = {
+export const DICT = {
   fr: {
     appSubtitle: 'Alarme',
     tabAlarms: 'Alarme',
@@ -90,7 +103,6 @@ const DICT = {
     viewNoteDetails: 'Voir les détails et la note',
     readNote: 'Lire la note',
     noNoteSaved: 'Aucune note enregistrée pour cet événement.',
-    // Alarm modal
     editAlarm: 'Modifier l’alarme',
     newAlarm: 'Nouvelle alarme',
     repeat: 'Répéter',
@@ -101,7 +113,6 @@ const DICT = {
     snooze: 'Répétition',
     vibrateOnRing: 'Vibrer lors de la sonnerie',
     minutes: 'minutes',
-    // Group modal
     editGroup: 'Modifier le groupe',
     newGroup: 'Nouveau groupe',
     groupDefaultName: 'Groupe',
@@ -116,7 +127,6 @@ const DICT = {
     count: 'Nombre de fois',
     endTime: 'Heure de fin',
     days: 'Jours',
-    // Event modal
     editEvent: 'Modifier l’événement',
     newEvent: 'Nouvel événement',
     eventDefaultTitle: 'Événement',
@@ -125,17 +135,14 @@ const DICT = {
     occurrence: 'Occurrence',
     notesLabel: 'Notes sur ce jour et cette heure',
     notesPlaceholder: 'Ajoutez vos notes...',
-    // Sound picker
     yourSounds: 'Vos sons',
-    deviceSounds: 'Sons de l’appareil',
-    // Ringing screen
+    deviceSounds: 'Sons d’alarme',
+    phoneRingtones: 'Sonneries du téléphone',
     alarmFallbackTitle: 'Alarme',
     snoozeAction: (min: number) => `Répéter (${min} min)`,
     stopAction: 'Arrêter',
-    // Date format helpers
     everyDayOfMonth: (day: number) => `Chaque ${day} du mois`,
     everyYearDate: (day: number, m: string) => `Chaque ${day} ${m}`,
-    // Default samples
     sampleGrpMorning: 'Routine Matinale',
     sampleGrpFocus: 'Journée Focus',
     sampleGrpSport: 'Sport & Hydratation',
@@ -152,6 +159,40 @@ const DICT = {
     sampleEv3Note: 'Vérifier assurances, domaines et abonnements annuels.',
     sampleEv4Title: '13e mois & Noël',
     sampleEv4Note: 'Vérifier le 13e mois dans le compte et fêter Noël.',
+    // v2.0 Settings & Privacy
+    settingsTitle: 'Paramètres',
+    appearanceSection: 'APPARENCE',
+    themeLight: 'Clair',
+    themeDark: 'Sombre',
+    themeAuto: 'Auto',
+    systemSection: 'SYSTÈME',
+    languageLabel: 'Langue',
+    langAuto: 'Automatique',
+    langFr: 'Français',
+    langEn: 'English',
+    displayOverApps: 'Afficher par-dessus les applis',
+    privacyPolicy: 'Politique de confidentialité',
+    aboutLabel: 'À propos',
+    aboutSub: 'Version 2.0 · © REava Alarme',
+    privacyFooter: '© REava Alarme · 2026',
+    privacyBlocks: [
+      {
+        h: '1. Vos données restent chez vous',
+        p: "Toutes vos alarmes, groupes, événements, notes et sons personnels sont stockés uniquement sur votre téléphone. Aucun compte n'est requis.",
+      },
+      {
+        h: '2. Autorisations du téléphone',
+        p: "Les autorisations (notifications, alarmes exactes et affichage optionnel) servent uniquement à faire sonner vos alarmes à l'heure précise. REava Alarme ne lit jamais vos messages, vos photos ni vos autres applications.",
+      },
+      {
+        h: '3. Amélioration et stabilité',
+        p: "Aucune donnée personnelle (nom, contact, message ou contenu d'alarme) n'est jamais collectée. Seules des informations techniques anonymes liées à la version de l'application servent à garantir sa stabilité.",
+      },
+      {
+        h: '4. Aucune publicité, aucune revente',
+        p: 'REava Alarme ne contient aucune publicité et ne vend aucune donnée à des tiers.',
+      },
+    ],
   },
   en: {
     appSubtitle: 'Alarm',
@@ -187,7 +228,6 @@ const DICT = {
     viewNoteDetails: 'View details and note',
     readNote: 'Read note',
     noNoteSaved: 'No note saved for this event.',
-    // Alarm modal
     editAlarm: 'Edit alarm',
     newAlarm: 'New alarm',
     repeat: 'Repeat',
@@ -198,7 +238,6 @@ const DICT = {
     snooze: 'Snooze',
     vibrateOnRing: 'Vibrate when ringing',
     minutes: 'minutes',
-    // Group modal
     editGroup: 'Edit group',
     newGroup: 'New group',
     groupDefaultName: 'Group',
@@ -213,7 +252,6 @@ const DICT = {
     count: 'Repeat count',
     endTime: 'End time',
     days: 'Days',
-    // Event modal
     editEvent: 'Edit event',
     newEvent: 'New event',
     eventDefaultTitle: 'Event',
@@ -222,17 +260,14 @@ const DICT = {
     occurrence: 'Repeat',
     notesLabel: 'Notes for this date and time',
     notesPlaceholder: 'Add your notes...',
-    // Sound picker
     yourSounds: 'Your sounds',
-    deviceSounds: 'Device sounds',
-    // Ringing screen
+    deviceSounds: 'Alarm sounds',
+    phoneRingtones: 'Phone ringtones',
     alarmFallbackTitle: 'Alarm',
     snoozeAction: (min: number) => `Snooze (${min} min)`,
     stopAction: 'Stop',
-    // Date format helpers
     everyDayOfMonth: (day: number) => `Every month on day ${day}`,
     everyYearDate: (day: number, m: string) => `Every ${m} ${day}`,
-    // Default samples
     sampleGrpMorning: 'Morning Routine',
     sampleGrpFocus: 'Focus Day',
     sampleGrpSport: 'Workout & Hydration',
@@ -249,6 +284,40 @@ const DICT = {
     sampleEv3Note: 'Check insurance, domains and yearly subscriptions.',
     sampleEv4Title: '13th month & Christmas',
     sampleEv4Note: 'Check the 13th month bonus in the account and celebrate Christmas.',
+    // v2.0 Settings & Privacy
+    settingsTitle: 'Settings',
+    appearanceSection: 'APPEARANCE',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    themeAuto: 'Auto',
+    systemSection: 'SYSTEM',
+    languageLabel: 'Language',
+    langAuto: 'Automatic',
+    langFr: 'Français',
+    langEn: 'English',
+    displayOverApps: 'Display over other apps',
+    privacyPolicy: 'Privacy policy',
+    aboutLabel: 'About',
+    aboutSub: 'Version 2.0 · © REava Alarm',
+    privacyFooter: '© REava Alarm · 2026',
+    privacyBlocks: [
+      {
+        h: '1. Your data stays on your device',
+        p: 'All your alarms, groups, events, notes and custom sounds are stored strictly on your phone. No account is required.',
+      },
+      {
+        h: '2. Device permissions',
+        p: 'Permissions (notifications, exact alarms and optional overlay) are used solely to ring your alarms on time. REava Alarm never reads your messages, photos or other apps.',
+      },
+      {
+        h: '3. Stability and improvements',
+        p: 'No personal data (name, contacts, messages or alarm content) is ever collected. Only anonymous technical version signals are used to ensure app stability.',
+      },
+      {
+        h: '4. No ads, no data selling',
+        p: 'REava Alarm contains zero ads and never sells any data to third parties.',
+      },
+    ],
   },
 } as const;
 

@@ -187,46 +187,6 @@ jobs:
                           ActivityCompat.requestPermissions(this, new String[]{{ Manifest.permission.POST_NOTIFICATIONS }}, 701);
                       }}
                   }}
-                  requestOverlayAndFullScreenIfNeeded();
-              }}
-
-              private void requestOverlayAndFullScreenIfNeeded() {{
-                  try {{
-                      SharedPreferences prefs = getSharedPreferences("reava_alarm_prefs", MODE_PRIVATE);
-                      if (prefs.getBoolean("overlay_prompt_shown_v18", false)) return;
-
-                      boolean needOverlay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this);
-                      boolean needFullScreen = false;
-                      if (Build.VERSION.SDK_INT >= 34) {{
-                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                          if (nm != null && !nm.canUseFullScreenIntent()) {{
-                              needFullScreen = true;
-                          }}
-                      }}
-                      if (!needOverlay && !needFullScreen) return;
-
-                      prefs.edit().putBoolean("overlay_prompt_shown_v18", true).apply();
-                      boolean fr = Locale.getDefault().getLanguage().toLowerCase(Locale.ROOT).startsWith("fr");
-                      final boolean goOverlay = needOverlay;
-                      new AlertDialog.Builder(this)
-                          .setTitle(fr ? "Afficher l'alarme à l'écran" : "Show alarm on screen")
-                          .setMessage(fr
-                              ? "Autorisez REava Alarme à s'afficher par-dessus les autres applications et l'écran verrouillé pour que vos alarmes sonnent à la seconde exacte."
-                              : "Allow REava Alarm to display over other apps and the lock screen so your alarms ring on the exact second.")
-                          .setPositiveButton(fr ? "Autoriser" : "Allow", (d, w) -> {{
-                              try {{
-                                  if (goOverlay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
-                                      Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-                                      startActivity(intent);
-                                  }} else if (Build.VERSION.SDK_INT >= 34) {{
-                                      Intent intent = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()));
-                                      startActivity(intent);
-                                  }}
-                              }} catch (Exception ignored) {{}}
-                          }})
-                          .setNegativeButton(fr ? "Plus tard" : "Later", null)
-                          .show();
-                  }} catch (Exception ignored) {{}}
               }}
 
               @Override
@@ -266,34 +226,48 @@ jobs:
                   super.onDestroy();
               }}
 
+              private boolean currentDarkBars = false;
+
               private void applyPureWhiteSystemBars() {{
+                  applySystemBarTheme(currentDarkBars);
+              }}
+
+              private void applySystemBarTheme(boolean dark) {{
+                  currentDarkBars = dark;
                   Window window = getWindow();
                   window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                  window.setStatusBarColor(Color.WHITE);
-                  window.setNavigationBarColor(Color.WHITE);
+                  int barCol = dark ? Color.parseColor("#101211") : Color.WHITE;
+                  window.setStatusBarColor(barCol);
+                  window.setNavigationBarColor(barCol);
                   WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
                   if (ctrl != null) {{
-                      ctrl.setAppearanceLightStatusBars(true);
-                      ctrl.setAppearanceLightNavigationBars(true);
+                      ctrl.setAppearanceLightStatusBars(!dark);
+                      ctrl.setAppearanceLightNavigationBars(!dark);
                   }}
               }}
 
               private synchronized void loadDeviceAlarms() {{
                   alarmUriMap.clear();
-                  try {{
-                      RingtoneManager rm = new RingtoneManager(this);
-                      rm.setType(RingtoneManager.TYPE_ALARM);
-                      Cursor cursor = rm.getCursor();
-                      if (cursor != null) {{
-                          while (cursor.moveToNext()) {{
-                              String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
-                              Uri uri = rm.getRingtoneUri(cursor.getPosition());
-                              if (title != null && uri != null) {{
-                                  alarmUriMap.put(title.trim().toLowerCase(), uri);
+                  int[] types = new int[]{{ RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE }};
+                  for (int rtType : types) {{
+                      try {{
+                          RingtoneManager rm = new RingtoneManager(this);
+                          rm.setType(rtType);
+                          Cursor cursor = rm.getCursor();
+                          if (cursor != null) {{
+                              while (cursor.moveToNext()) {{
+                                  String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                  Uri uri = rm.getRingtoneUri(cursor.getPosition());
+                                  if (title != null && uri != null) {{
+                                      String k = title.trim().toLowerCase();
+                                      if (!alarmUriMap.containsKey(k)) {{
+                                          alarmUriMap.put(k, uri);
+                                      }}
+                                  }}
                               }}
                           }}
-                      }}
-                  }} catch (Exception ignored) {{}}
+                      }} catch (Exception ignored) {{}}
+                  }}
               }}
 
               private synchronized void stopActivePlayer() {{
@@ -373,22 +347,50 @@ jobs:
                   public String listAlarms() {{
                       if (alarmUriMap.isEmpty()) loadDeviceAlarms();
                       JSONArray arr = new JSONArray();
-                      try {{
-                          RingtoneManager rm = new RingtoneManager(MainActivity.this);
-                          rm.setType(RingtoneManager.TYPE_ALARM);
-                          Cursor cursor = rm.getCursor();
-                          if (cursor != null) {{
-                              while (cursor.moveToNext()) {{
-                                  String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
-                                  if (title != null && !title.trim().isEmpty()) {{
-                                      JSONObject o = new JSONObject();
-                                      o.put("title", title.trim());
-                                      arr.put(o);
+                      Set<String> seen = new HashSet<>();
+                      int[] types = new int[]{{ RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE }};
+                      String[] kinds = new String[]{{ "alarm", "ringtone" }};
+                      for (int tIdx = 0; tIdx < types.length; tIdx++) {{
+                          try {{
+                              RingtoneManager rm = new RingtoneManager(MainActivity.this);
+                              rm.setType(types[tIdx]);
+                              Cursor cursor = rm.getCursor();
+                              if (cursor != null) {{
+                                  while (cursor.moveToNext()) {{
+                                      String title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                      if (title != null && !title.trim().isEmpty()) {{
+                                          String clean = title.trim();
+                                          String key = clean.toLowerCase();
+                                          if (!seen.contains(key)) {{
+                                              seen.add(key);
+                                              JSONObject o = new JSONObject();
+                                              o.put("title", clean);
+                                              o.put("kind", kinds[tIdx]);
+                                              arr.put(o);
+                                          }}
+                                      }}
                                   }}
                               }}
-                          }}
-                      }} catch (Exception ignored) {{}}
+                          }} catch (Exception ignored) {{}}
+                      }}
                       return arr.toString();
+                  }}
+
+                  @JavascriptInterface
+                  public void setSystemBarTheme(final boolean dark) {{
+                      runOnUiThread(() -> applySystemBarTheme(dark));
+                  }}
+
+                  @JavascriptInterface
+                  public void openOverlaySettings() {{
+                      runOnUiThread(() -> {{
+                          try {{
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+                                  Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                                  startActivity(intent);
+                              }}
+                          }} catch (Exception ignored) {{}}
+                      }});
                   }}
 
                   @JavascriptInterface
@@ -722,15 +724,21 @@ jobs:
                           boolean isSilent = lowerTone.equals("silencieux") || lowerTone.equals("silent");
                           if (!isSilent) {{
                               if (!lowerTone.isEmpty() && !lowerTone.startsWith("par d") && !lowerTone.startsWith("default")) {{
-                                  RingtoneManager rm = new RingtoneManager(context);
-                                  rm.setType(RingtoneManager.TYPE_ALARM);
-                                  Cursor c = rm.getCursor();
-                                  if (c != null) {{
-                                      while (c.moveToNext()) {{
-                                          String t = c.getString(RingtoneManager.TITLE_COLUMN_INDEX);
-                                          if (t != null && (t.trim().toLowerCase(Locale.ROOT).equals(lowerTone) || t.trim().toLowerCase(Locale.ROOT).contains(lowerTone))) {{
-                                              uri = rm.getRingtoneUri(c.getPosition());
-                                              break;
+                                  int[] rtTypes = new int[]{{ RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE }};
+                                  boolean found = false;
+                                  for (int rtType : rtTypes) {{
+                                      if (found) break;
+                                      RingtoneManager rm = new RingtoneManager(context);
+                                      rm.setType(rtType);
+                                      Cursor c = rm.getCursor();
+                                      if (c != null) {{
+                                          while (c.moveToNext()) {{
+                                              String t = c.getString(RingtoneManager.TITLE_COLUMN_INDEX);
+                                              if (t != null && (t.trim().toLowerCase(Locale.ROOT).equals(lowerTone) || t.trim().toLowerCase(Locale.ROOT).contains(lowerTone))) {{
+                                                  uri = rm.getRingtoneUri(c.getPosition());
+                                                  found = true;
+                                                  break;
+                                              }}
                                           }}
                                       }}
                                   }}

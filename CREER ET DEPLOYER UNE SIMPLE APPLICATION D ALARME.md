@@ -3,7 +3,7 @@
 **Projet** : REava Alarme (Android APK + Web PWA)  
 **Dépôt GitHub** : `https://github.com/etonam212g5-art/REava`  
 **Page publique de téléchargement** : `https://etonam212g5-art.github.io/REava/alarme/`  
-**Dernière version documentée** : `v1.9`
+**Dernière version documentée** : `v2.0`
 
 ---
 
@@ -153,6 +153,18 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
   - Animer l'anneau de 60 points avec une onde fluide rythmique et organique (sans demander la permission Microphone).
   - Garder aussi le style **Sphères lumineuses** de la v1.8 afin d'offrir **2 écrans d'alarme qui alternent automatiquement par onglet**, chacun dans sa palette dédiée (**Blanc** pour `Alarme`, **Émeraude** pour `Groupes`, **Sombre & Émeraude** pour `Événements`).
 - **Amélioration obtenue** : 6 combinaisons vivantes et calmes (3 couleurs × 2 styles) sans aucun menu de réglage supplémentaire.
+
+---
+
+### Étape 11 : Écran de lancement REava, Paramètres discrets, Mode Sombre, Politique de confidentialité & Sonneries téléphone (`v2.0`)
+- **Retours utilisateurs intégrés** :
+  - Demande d'un vrai mode sombre pour la nuit, d'un accès aux sonneries d'appel (`TYPE_RINGTONE`) sur Tecno/Android, d'un écran de lancement soigné et d'une politique de confidentialité claire, sans alourdir l'écran principal ni afficher de popup intimidante au premier lancement.
+- **Changements effectués** :
+  - **Écran de lancement (Splash ~0,7 s)** : logo `REava Alarme` grand et centré qui s'estompe en fondu doux vers la liste d'alarmes (zéro clic en plus).
+  - **Accès Paramètres discret en cliquant sur le logo `REava`** (Option B révisée) : chevron `<` sans corps, section `APPARENCE` arrondie (`Clair` par défaut / `Sombre` / `Auto` avec synchronisation native de la barre de statut Android), et section `SYSTÈME` en lignes rectangulaires bord à bord (`Langue` Automatique/FR/EN, `Afficher par-dessus les applis` ouvrant directement les paramètres Android puis revenant sur Paramètres REava, `Politique de confidentialité` sur 1 écran structuré, et `À propos` : `Version 2.0 · © REava Alarme`).
+  - **Sonneries `TYPE_RINGTONE` ajoutées** : le sélecteur affiche désormais `Sons d'alarme` et `Sonneries du téléphone` sans alourdir l'APK (`0 Mo` en plus).
+  - **Suppression de la popup forcée `Display over other apps` au premier lancement** : l'option reste disponible volontairement dans `Paramètres`.
+- **Amélioration obtenue** : Une version majeure `v2.0` aboutie, rassurante, personnalisable (Clair/Sombre/Auto + Langue + toutes les sonneries du téléphone) tout en restant ultra-rapide et minimaliste.
 
 ---
 

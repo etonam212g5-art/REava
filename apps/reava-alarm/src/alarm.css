@@ -14,3 +14,113 @@ main, .overflow-y-auto {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: auto;
 }
+
+/* Calm Deep Obsidian Dark Mode (REava Alarme v2.0) */
+.reava-dark,
+.reava-dark body {
+  background-color: #101211 !important;
+  color: #f2f5f3 !important;
+  color-scheme: dark;
+}
+
+.reava-dark .bg-white {
+  background-color: #101211 !important;
+}
+
+.reava-dark .bg-\[\#f7f7f7\],
+.reava-dark .bg-\[\#fafafa\],
+.reava-dark .bg-\[\#f7f8f7\] {
+  background-color: #161918 !important;
+}
+
+.reava-dark .bg-\[\#f3f4f3\],
+.reava-dark .bg-neutral-100,
+.reava-dark .bg-neutral-50 {
+  background-color: #1c201e !important;
+}
+
+.reava-dark .bg-\[\#f4fbf6\] {
+  background-color: #12291c !important;
+}
+
+.reava-dark .bg-\[\#eefaf2\] {
+  background-color: #143322 !important;
+}
+
+.reava-dark .bg-\[\#fdf2f2\] {
+  background-color: #291818 !important;
+}
+
+.reava-dark .border-neutral-100,
+.reava-dark .border-neutral-200,
+.reava-dark .border-neutral-200\/80,
+.reava-dark .border-neutral-200\/90,
+.reava-dark .divide-neutral-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #242927 !important;
+}
+
+.reava-dark .border-\[\#cdeed8\] {
+  border-color: #1e4d32 !important;
+}
+
+.reava-dark .border-\[\#f7e2e2\] {
+  border-color: #3d2222 !important;
+}
+
+.reava-dark .text-\[\#1a1a1a\],
+.reava-dark .text-neutral-900,
+.reava-dark .text-neutral-800 {
+  color: #f2f5f3 !important;
+}
+
+.reava-dark .text-\[\#3a3a3a\],
+.reava-dark .text-\[\#525252\],
+.reava-dark .text-neutral-700,
+.reava-dark .text-neutral-600 {
+  color: #c2c9c5 !important;
+}
+
+.reava-dark .text-\[\#7a7a7a\],
+.reava-dark .text-\[\#8e8e93\],
+.reava-dark .text-\[\#9e9e9e\],
+.reava-dark .text-\[\#a3a3a3\],
+.reava-dark .text-neutral-500 {
+  color: #8b948f !important;
+}
+
+.reava-dark .text-\[\#15803d\] {
+  color: #34d399 !important;
+}
+
+.reava-dark .bg-\[\#c7c7cc\] {
+  background-color: #3c423f !important;
+}
+
+.reava-dark .bg-\[\#1a1a1a\] {
+  background-color: #f2f5f3 !important;
+  color: #101211 !important;
+}
+
+.reava-dark input,
+.reava-dark textarea {
+  color: #f2f5f3 !important;
+}
+
+.reava-dark .hover\:bg-neutral-100:hover,
+.reava-dark .active\:bg-neutral-50:active {
+  background-color: #1d2220 !important;
+}
+
+.reava-dark .reava-keep-light-preview {
+  background-color: #ffffff !important;
+  color: #1a1a1a !important;
+}
+
+.reava-dark .reava-keep-dark-preview {
+  background-color: #121413 !important;
+  color: #f2f5f3 !important;
+}
+
+.reava-dark .reava-keep-white-knob {
+  background-color: #ffffff !important;
+}
