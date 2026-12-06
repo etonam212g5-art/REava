@@ -116,7 +116,7 @@ export const DICT = {
     editGroup: 'Modifier le groupe',
     newGroup: 'Nouveau groupe',
     groupDefaultName: 'Groupe',
-    groupNamePlaceholder: 'Nom du groupe',
+    groupNamePlaceholder: 'Titre',
     groupRingtone: 'Sonnerie du groupe',
     modeSelect: 'Sélectionner',
     modeInterval: 'Par intervalle',
@@ -130,7 +130,7 @@ export const DICT = {
     editEvent: 'Modifier l’événement',
     newEvent: 'Nouvel événement',
     eventDefaultTitle: 'Événement',
-    eventTitlePlaceholder: 'Titre (ex: Loyer, Anniversaire...)',
+    eventTitlePlaceholder: 'Titre',
     datesAndTimes: 'Dates et heures',
     occurrence: 'Occurrence',
     notesLabel: 'Notes sur ce jour et cette heure',
@@ -173,7 +173,7 @@ export const DICT = {
     displayOverApps: 'Afficher par-dessus les applis',
     privacyPolicy: 'Politique de confidentialité',
     aboutLabel: 'À propos',
-    aboutSub: 'Version 2.6 · © REava Alarme',
+    aboutSub: 'Version 2.7 · © REava Alarme',
     privacyFooter: '© REava Alarme · 2026',
     privacyBlocks: [
       {
@@ -237,7 +237,7 @@ export const DICT = {
     editGroup: 'Edit group',
     newGroup: 'New group',
     groupDefaultName: 'Group',
-    groupNamePlaceholder: 'Group name',
+    groupNamePlaceholder: 'Title',
     groupRingtone: 'Group ringtone',
     modeSelect: 'Select',
     modeInterval: 'By interval',
@@ -251,7 +251,7 @@ export const DICT = {
     editEvent: 'Edit event',
     newEvent: 'New event',
     eventDefaultTitle: 'Event',
-    eventTitlePlaceholder: 'Title (e.g. Rent, Birthday...)',
+    eventTitlePlaceholder: 'Title',
     datesAndTimes: 'Dates & times',
     occurrence: 'Repeat',
     notesLabel: 'Notes for this date and time',
@@ -294,7 +294,7 @@ export const DICT = {
     displayOverApps: 'Display over other apps',
     privacyPolicy: 'Privacy policy',
     aboutLabel: 'About',
-    aboutSub: 'Version 2.6 · © REava Alarm',
+    aboutSub: 'Version 2.7 · © REava Alarm',
     privacyFooter: '© REava Alarm · 2026',
     privacyBlocks: [
       {

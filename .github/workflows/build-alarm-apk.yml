@@ -1297,7 +1297,7 @@ jobs:
           REAVA_KEY_ALIAS: ${{ secrets.REAVA_KEY_ALIAS }}
         run: |
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
-          sed -i "s/versionName \"1.0\"/versionName \"2.6.${{ github.run_number }}\"/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"2.7.${{ github.run_number }}\"/" app/build.gradle || true
           echo "$REAVA_KEYSTORE_B64" | base64 -d > app/reava-release.p12
           python3 - <<'PY'
           p = "app/build.gradle"

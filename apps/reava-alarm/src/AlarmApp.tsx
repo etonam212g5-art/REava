@@ -2156,8 +2156,8 @@ export function AlarmApp() {
               </button>
             </header>
 
-            {/* 1.5–2 cm breathing space at top (pt-14) + generous bottom padding so Jours never clip */}
-            <div className="flex-1 overflow-y-auto px-5 pt-14 pb-20 space-y-5">
+            {/* Title moved ~1 cm higher (pt-5) + generous bottom padding so Jours never clip */}
+            <div className="flex-1 overflow-y-auto px-5 pt-5 pb-20 space-y-5">
               <input
                 value={grpName}
                 onChange={(e) => setGrpName(e.target.value)}
@@ -2653,8 +2653,8 @@ export function AlarmApp() {
               </button>
             </header>
 
-            {/* 1.5–2 cm breathing space at top (pt-14) */}
-            <div className="flex-1 overflow-y-auto px-5 pt-14 pb-8 space-y-5">
+            {/* Title moved ~1 cm higher (pt-5) */}
+            <div className="flex-1 overflow-y-auto px-5 pt-5 pb-8 space-y-5">
               <input
                 value={evTitle}
                 onChange={(e) => setEvTitle(e.target.value)}
