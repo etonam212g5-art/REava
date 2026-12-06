@@ -865,11 +865,11 @@ jobs:
                           }} catch (Exception ignored) {{}}
                       }}
 
+                      // Always post the alarm notification (even when REava is open in foreground) so user can always see and stop what is ringing
+                      postAlarmNotification(context, timeStr, title, tone, vibrate, snoozeMin, notes, sourceType, true);
                       KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
                       boolean isLocked = (km != null && km.isKeyguardLocked());
-                      boolean reavaForeground = MainActivity.isInForeground();
-                      if (!isLocked && reavaForeground) {{
-                          // Unlocked & REava already open: take full screen directly without top notification
+                      if (!isLocked && MainActivity.isInForeground()) {{
                           try {{
                               Intent ringIntent = new Intent(context, AlarmRingActivity.class);
                               ringIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -882,9 +882,6 @@ jobs:
                               ringIntent.putExtra("sourceType", sourceType);
                               context.startActivity(ringIntent);
                           }} catch (Exception ignored) {{}}
-                      }} else {{
-                          // Another app is open or screen is locked: post notification first, then take screen
-                          postAlarmNotification(context, timeStr, title, tone, vibrate, snoozeMin, notes, sourceType, true);
                       }}
                   }} finally {{
                       try {{
@@ -1300,7 +1297,7 @@ jobs:
           REAVA_KEY_ALIAS: ${{ secrets.REAVA_KEY_ALIAS }}
         run: |
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
-          sed -i "s/versionName \"1.0\"/versionName \"2.4.${{ github.run_number }}\"/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"2.5.${{ github.run_number }}\"/" app/build.gradle || true
           echo "$REAVA_KEYSTORE_B64" | base64 -d > app/reava-release.p12
           python3 - <<'PY'
           p = "app/build.gradle"

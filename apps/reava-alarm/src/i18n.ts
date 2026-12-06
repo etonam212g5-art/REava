@@ -173,7 +173,7 @@ export const DICT = {
     displayOverApps: 'Afficher par-dessus les applis',
     privacyPolicy: 'Politique de confidentialité',
     aboutLabel: 'À propos',
-    aboutSub: 'Version 2.4 · © REava Alarme',
+    aboutSub: 'Version 2.5 · © REava Alarme',
     privacyFooter: '© REava Alarme · 2026',
     privacyBlocks: [
       {
@@ -294,7 +294,7 @@ export const DICT = {
     displayOverApps: 'Display over other apps',
     privacyPolicy: 'Privacy policy',
     aboutLabel: 'About',
-    aboutSub: 'Version 2.4 · © REava Alarm',
+    aboutSub: 'Version 2.5 · © REava Alarm',
     privacyFooter: '© REava Alarm · 2026',
     privacyBlocks: [
       {

@@ -1265,7 +1265,16 @@ export function AlarmApp() {
     const ringStyle: 'horloge' | 'orbs' = altCount % 2 === 0 ? 'horloge' : 'orbs';
     setRinging({ ...payload, ringStyle });
     const bridge = getNativeBridge();
-    // Phone unlocked with REava already open: take screen directly without top notification banner
+    // Always show notification with direct Stop/Snooze even when REava is open in foreground
+    try {
+      bridge?.showRingingNotification?.(
+        formatInlineTime(payload.time),
+        payload.title,
+        payload.snoozeMin,
+        payload.notes || '',
+        payload.sourceType || 'alarm'
+      );
+    } catch { /* ignore */ }
     const alreadyNative = bridge?.isNativeRinging?.() === true;
     if (!alreadyNative) {
       stopToneRef.current = await playToneOrCustomAudio(payload.tone, getToneLabel(payload.tone), customTones, toneManifest);
