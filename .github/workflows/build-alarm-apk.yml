@@ -1223,7 +1223,7 @@ jobs:
           buildTypes {"""
           if "signingConfig signingConfigs.release" not in txt:
               txt = txt.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
-          if "signingConfigs" not in txt:
+          if "signingConfigs {" not in txt:
               txt = txt.replace("buildTypes {", signing_block, 1)
           open(p, "w", encoding="utf-8").write(txt)
           PY
