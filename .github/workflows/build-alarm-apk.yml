@@ -63,7 +63,6 @@ jobs:
               '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
               '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
-              '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
           ]
           inject = "\n    ".join(x for x in perms if x not in txt)
           txt = txt.replace("<application", f"    {inject}\n\n    <application", 1)
@@ -1199,23 +1198,46 @@ jobs:
           print("Injected v1.9 dual alternating ringing screens (Intact Horloge Vivante + Orbs) into", main_path)
           PY
 
-      - name: Compile REava-Alarme.apk with size verification (min 2.5 MB)
+      - name: Compile signed release REava-Alarme.apk with size verification (min 2.5 MB)
         working-directory: apps/reava-alarm/android
+        env:
+          REAVA_KEYSTORE_B64: ${{ secrets.REAVA_KEYSTORE_B64 }}
+          REAVA_KEYSTORE_PASS: ${{ secrets.REAVA_KEYSTORE_PASS }}
+          REAVA_KEY_ALIAS: ${{ secrets.REAVA_KEY_ALIAS }}
         run: |
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
-          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"2.3.${{ github.run_number }}\"/" app/build.gradle || true
+          echo "$REAVA_KEYSTORE_B64" | base64 -d > app/reava-release.p12
+          python3 - <<'PY'
+          p = "app/build.gradle"
+          txt = open(p, encoding="utf-8").read()
+          signing_block = """    signingConfigs {
+              release {
+                  storeFile file("reava-release.p12")
+                  storePassword System.getenv("REAVA_KEYSTORE_PASS")
+                  keyAlias System.getenv("REAVA_KEY_ALIAS")
+                  keyPassword System.getenv("REAVA_KEYSTORE_PASS")
+                  storeType "PKCS12"
+              }
+          }
+          buildTypes {"""
+          if "signingConfigs" not in txt:
+              txt = txt.replace("buildTypes {", signing_block, 1)
+          txt = txt.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
+          open(p, "w", encoding="utf-8").write(txt)
+          PY
           chmod +x gradlew
           MIN_BYTES=2621440
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
           for attempt in 1 2; do
             if [ "$attempt" -eq 2 ]; then
-              ./gradlew clean assembleDebug --no-daemon
+              ./gradlew clean assembleRelease --no-daemon
             else
-              ./gradlew assembleDebug --no-daemon
+              ./gradlew assembleRelease --no-daemon
             fi
             if [ -f "$APK_PATH" ]; then
               SIZE=$(stat -c%s "$APK_PATH")
-              echo "Generated Alarm APK size: $SIZE bytes"
+              echo "Generated Signed Release Alarm APK size: $SIZE bytes"
               if [ "$SIZE" -ge "$MIN_BYTES" ] && unzip -t "$APK_PATH" > /dev/null 2>&1; then
                 cp "$APK_PATH" ../../../REava-Alarme.apk
                 exit 0

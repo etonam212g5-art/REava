@@ -2931,18 +2931,6 @@ export function AlarmApp() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      try {
-                        getNativeBridge()?.openOverlaySettings?.();
-                      } catch { /* ignore */ }
-                    }}
-                    className="w-full px-5 py-4 bg-white active:bg-neutral-50 flex items-center justify-between text-left transition"
-                  >
-                    <span className="text-[15.5px] text-[#1a1a1a]">{T.displayOverApps}</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => setPrivacyOpen(true)}
                     className="w-full px-5 py-4 bg-white active:bg-neutral-50 flex items-center justify-between text-left transition"
                   >
