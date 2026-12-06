@@ -190,22 +190,69 @@ L'objectif de départ était de créer une application d'alarme Android simple, 
 
 ---
 
+### Étape 14 : Signature `release` permanente & suppression de `SYSTEM_ALERT_WINDOW` (`v2.3`)
+- **Problème terrain remonté** :
+  - Certains téléphones Android équipés d'antivirus ou Google Play Protect bloquaient l'installation de l'APK à cause de la signature générique `debug` et de la permission `SYSTEM_ALERT_WINDOW`.
+  - De plus, en mode `debug`, chaque serveur GitHub Actions générait une clé différente à chaque compilation, obligeant les utilisateurs à désinstaller l'ancienne version avant chaque mise à jour.
+- **Changements effectués** :
+  - **Clé de signature `release` permanente (`reava-release.p12`, RSA 2048 bits, valable 25 ans)** : sauvegardée en privé hors Git sur le PC et injectée de façon sécurisée dans les secrets GitHub Actions (`REAVA_KEYSTORE_B64`, `REAVA_KEYSTORE_PASS`, `REAVA_KEY_ALIAS`).
+  - **Passage du workflow à `./gradlew assembleRelease`** : APK signé en vrai mode `release` et allégé à `2,95 Mo`.
+  - **Retrait complet de `SYSTEM_ALERT_WINDOW`** du `AndroidManifest.xml` et de la ligne *Afficher par-dessus les applis* dans `Paramètres` (le plein écran sur écran verrouillé reste 100 % assuré par `USE_FULL_SCREEN_INTENT`, la méthode officielle Android pour les réveils).
+- **Amélioration obtenue** : Réduction majeure des faux positifs antivirus, APK plus léger, et **mises à jour futures directes par-dessus sans jamais désinstaller ni perdre ses alarmes**.
+
+---
+
+### Étape 15 : Swipe gauche pour supprimer, Roue crantée haute inertie, Heure actuelle sur `+` & Notification 2h avant (`v2.4`)
+- **Retours utilisateurs intégrés** :
+  - Pouvoir supprimer une alarme rapidement sans devoir rentrer dans sa fiche d'édition.
+  - Avoir une notification discrète et balayable 1h–2h avant une alarme proche (sans supprimer l'alarme lorsqu'on la fait partir).
+  - Rendre la roue de sélection d'heure beaucoup plus fluide (forte inertie physique + clic cranté à chaque heure et chaque minute passée) et l'ouvrir directement sur l'heure actuelle au clic sur `+`.
+- **Changements effectués** :
+  - **Swipe vers la gauche (`SwipeableAlarmRow`)** dans l'onglet Alarmes : glisser une ligne vers la gauche révèle un espace rouge doux (`#DC5A52`) avec l'icône poubelle juste à droite du bouton d'activation pour supprimer en 1 geste.
+  - **Notification « Alarme à venir » 2 heures avant (`ACTION_UPCOMING`)** : canal discret `IMPORTANCE_LOW` sans son, **`setOngoing(false)` / `setAutoCancel(true)`** -> 100 % balayable par l'utilisateur sans désactiver ni supprimer l'alarme.
+  - **Roue crantée haute inertie (`TimeWheelColumn`)** : vitesse max portée à `3.8 px/ms`, friction douce `0.955` par frame, pas `24 px`, et déclenchement du clic mécanique (`playWheelTick`) sur **chaque heure et chaque minute traversée**.
+  - **Heure actuelle par défaut sur `+`** (`openNewAlarm`) : la roue s'ouvre directement sur `now.getHours()` et `now.getMinutes()`.
+- **Amélioration obtenue** : Expérience tactile fluide digne d'une application réveil native haut de gamme.
+
+---
+
+### Étape 16 : Notification de sonnerie toujours visible au premier plan (`v2.5`)
+- **Retour utilisateur intégré** :
+  - Même lorsque la page REava Alarme est déjà ouverte à l'écran, la notification de sonnerie doit toujours apparaître en haut pour savoir immédiatement ce qui sonne et pouvoir l'arrêter facilement.
+- **Changements effectués** :
+  - Dans `ReavaAlarmReceiver.onReceive` et `AlarmApp.triggerRing`, la notification avec boutons directs `Arrêter` / `Répéter` est désormais postée **systématiquement**, quel que soit l'état de l'écran (verrouillé, autre application, ou REava déjà au premier plan).
+- **Amélioration obtenue** : Contrôle immédiat et sans ambiguïté de toute alarme qui sonne.
+
+---
+
+### Étape 17 : Élasticité du swipe & finitions des champs Titre (`v2.6` -> `v2.7`)
+- **Retours utilisateurs intégrés** :
+  - Ajouter une légère élasticité dans le sens opposé (~1/3 de la course) lorsqu'on glisse une ligne d'alarme pour un ressenti plus naturel.
+  - Remonter le champ **Titre** d'environ 1 cm dans les fenêtres **Groupe** et **Événement**, et remplacer les placeholders contenant des exemples (`ex: Loyer`, `e.g. Rent`, `Nom du groupe`) par simplement `Titre` (FR) / `Title` (EN).
+- **Changements effectués** :
+  - **Élasticité bidirectionnelle dans `SwipeableAlarmRow`** : léger rebond jusqu'à `26 px` (~1/3 de `76 px`) côté droit avec retour ressort fluide (`280ms cubic-bezier(0.22, 1, 0.36, 1)`).
+  - **Alignement Titre (+1 cm plus haut)** : `pt-14` réduit à `pt-5` dans les fenêtres Groupe et Événement.
+  - **Placeholders épurés (`i18n.ts`)** : `groupNamePlaceholder` et `eventTitlePlaceholder` fixés à `'Titre'` (FR) et `'Title'` (EN), version portée à `2.7` (`2,96 Mo`).
+- **Amélioration obtenue** : Finitions visuelles et tactiles abouties, prêtes pour la phase **Google Play Store** (compte personnel `25 $` une fois à vie, 12 testeurs fermés sur 14 jours consécutifs, build `.aab` signé avec la clé permanente `reava-release.p12`).
+
+---
+
 ## 4. Chaîne de déploiement reproductible (de la modification à l'APK livré)
 
 1. **Développement & vérification locale** :
    - Modifier le code dans `REava/apps/reava-alarm/src/` (ou les classes natives injectées dans `.github/workflows/build-alarm-apk.yml`).
    - Compiler et vérifier avec `npm run build:alarm`.
    - Mettre à jour la version ciblée dans `apps/reava-alarm/download/index.html`.
-2. **Publication Git & compilation Android Cloud** :
+2. **Publication Git & compilation Android Cloud (`release` signé)** :
    - `git commit` puis `git push origin main`.
    - GitHub Actions exécute automatiquement :
-     - `Build REava Alarme Android APK` (~3 min) -> génère l'artefact `REava-Alarme.apk`.
+     - `Build REava Alarme Android APK` (~2–3 min) -> génère l'artefact `REava-Alarme.apk` signé avec `reava-release.p12`.
      - `Deploy REava Suite to GitHub Pages (HTTPS)` -> met à jour la page publique `/REava/alarme/`.
 3. **Distribution Release & copies locales** :
    - Télécharger l'artefact `REava-Alarme.apk` validé (> 2,5 Mo, archive ZIP/APK intacte).
    - Copier l'APK sur le PC (`REava/REava-Alarme.apk` et dossier racine).
    - Créer la GitHub Release correspondante (`alarm-vX.Y`) et y attacher `REava-Alarme.apk`.
-   - Vérifier que le lien public `https://etonam212g5-art.github.io/REava/alarme/` pointe vers la nouvelle Release.
+   - Vérifier que le lien public `https://etonam212g5-art.github.io/REava/alarme/` pointe bien vers la nouvelle Release.
 4. **Test sur téléphone réel & suivi** :
-   - Désinstaller l'ancienne version si la signature debug change, installer le nouvel APK, tester une alarme écran verrouillé, la notification, le bouton Retour et les 3 onglets.
+   - Installer directement le nouvel APK par-dessus la version précédente (grâce à la clé `release` permanente, plus besoin de désinstaller ni de perdre ses alarmes), tester une alarme écran verrouillé, la notification, le swipe et la roue crantée.
    - Suivre l'adoption via le Hub local `REava_Supervision.bat`.
