@@ -551,7 +551,7 @@ function SwipeableAlarmRow({
         className="relative bg-white dark:bg-[#101211]"
         style={{
           transform: `translateX(${offset}px)`,
-          transition: dragX !== null ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: dragX !== null ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
           willChange: 'transform',
         }}
         onTouchStart={(e) => {
@@ -575,7 +575,10 @@ function SwipeableAlarmRow({
             didSwipeRef.current = true;
             const base = isOpen ? -ACTION_W : 0;
             let next = base + dx;
-            if (next > 0) next = 0;
+            if (next > 0) {
+              // Subtle elastic bounce on the opposite side (~1/3 of left travel) then springs back to 0
+              next = Math.min(26, next * 0.35);
+            }
             if (next < -ACTION_W) {
               next = -ACTION_W + (next + ACTION_W) * 0.25;
             }
