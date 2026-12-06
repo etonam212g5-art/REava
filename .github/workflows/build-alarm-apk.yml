@@ -1221,9 +1221,10 @@ jobs:
               }
           }
           buildTypes {"""
+          if "signingConfig signingConfigs.release" not in txt:
+              txt = txt.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
           if "signingConfigs" not in txt:
               txt = txt.replace("buildTypes {", signing_block, 1)
-          txt = txt.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
           open(p, "w", encoding="utf-8").write(txt)
           PY
           chmod +x gradlew
