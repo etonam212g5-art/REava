@@ -437,7 +437,18 @@ jobs:
                                   am.cancel(pi);
                                   pi.cancel();
                               }}
+                              Intent upI = new Intent(MainActivity.this, ReavaAlarmReceiver.class);
+                              upI.setAction(ReavaAlarmReceiver.ACTION_UPCOMING);
+                              PendingIntent upPi = PendingIntent.getBroadcast(
+                                  MainActivity.this, code + 2000, upI,
+                                  PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+                              );
+                              if (upPi != null) {{
+                                  am.cancel(upPi);
+                                  upPi.cancel();
+                              }}
                           }}
+                          ReavaAlarmReceiver.cancelUpcomingNotifications(MainActivity.this);
                           scheduledCodes.clear();
                       }} catch (Exception ignored) {{}}
                   }}
@@ -467,6 +478,25 @@ jobs:
                           AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAtMillis, showPi);
                           am.setAlarmClock(info, pi);
                           scheduledCodes.add(reqCode);
+
+                          // Dismissible upcoming alarm notification (within 2 hours before alarm, swipeable without deleting alarm)
+                          long nowMs = System.currentTimeMillis();
+                          long diffMs = triggerAtMillis - nowMs;
+                          long twoHoursMs = 2L * 3600_000L;
+                          if (diffMs > 60_000L && diffMs <= twoHoursMs) {{
+                              ReavaAlarmReceiver.postUpcomingNotification(MainActivity.this, reqCode, triggerAtMillis, title);
+                          }} else if (diffMs > twoHoursMs) {{
+                              Intent upI = new Intent(MainActivity.this, ReavaAlarmReceiver.class);
+                              upI.setAction(ReavaAlarmReceiver.ACTION_UPCOMING);
+                              upI.putExtra("reqCode", reqCode);
+                              upI.putExtra("triggerAtMillis", triggerAtMillis);
+                              upI.putExtra("title", title != null ? title : "");
+                              PendingIntent upPi = PendingIntent.getBroadcast(
+                                  MainActivity.this, reqCode + 2000, upI,
+                                  PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                              );
+                              am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis - twoHoursMs, upPi);
+                          }}
                       }} catch (Exception ignored) {{}}
                   }}
               }}
@@ -504,8 +534,11 @@ jobs:
               public static final String ACTION_RING = "app.reava.alarm.ACTION_RING";
               public static final String ACTION_STOP = "app.reava.alarm.ACTION_STOP";
               public static final String ACTION_SNOOZE = "app.reava.alarm.ACTION_SNOOZE";
+              public static final String ACTION_UPCOMING = "app.reava.alarm.ACTION_UPCOMING";
               public static final String CHANNEL_ID = "reava_alarm_ring_v1";
+              public static final String CHANNEL_UPCOMING = "reava_alarm_upcoming_v1";
               public static final int NOTIF_ID = 7701;
+              public static final int UPCOMING_NOTIF_BASE = 7800;
 
               private static MediaPlayer bgPlayer = null;
               private static Vibrator activeVibrator = null;
@@ -536,6 +569,58 @@ jobs:
                   try {{
                       NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm != null) nm.cancel(NOTIF_ID);
+                  }} catch (Exception ignored) {{}}
+              }}
+
+              public static synchronized void cancelUpcomingNotifications(Context context) {{
+                  try {{
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      for (int code = 1001; code <= 1060; code++) {{
+                          nm.cancel(UPCOMING_NOTIF_BASE + (code - 1000));
+                      }}
+                  }} catch (Exception ignored) {{}}
+              }}
+
+              public static void postUpcomingNotification(Context context, int reqCode, long triggerAtMillis, String title) {{
+                  try {{
+                      boolean fr = isFrench();
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                          NotificationChannel ch = new NotificationChannel(
+                              CHANNEL_UPCOMING,
+                              fr ? "Alarmes à venir" : "Upcoming alarms",
+                              NotificationManager.IMPORTANCE_LOW
+                          );
+                          ch.setDescription(fr ? "Rappel discret avant qu'une alarme sonne (balayable sans supprimer l'alarme)" : "Quiet reminder before an alarm rings (dismissible without deleting the alarm)");
+                          ch.setSound(null, null);
+                          ch.enableVibration(false);
+                          nm.createNotificationChannel(ch);
+                      }}
+                      SimpleDateFormat sdf = new SimpleDateFormat(fr ? "HH:mm" : "hh:mm a", fr ? Locale.FRANCE : Locale.US);
+                      String timeStr = sdf.format(new Date(triggerAtMillis));
+                      String head = fr ? ("Alarme à venir · " + timeStr) : ("Upcoming alarm · " + timeStr);
+                      String body = (title != null && !title.trim().isEmpty())
+                          ? title.trim()
+                          : (fr ? "Glissez pour masquer (l'alarme reste active)" : "Swipe to dismiss (alarm stays active)");
+                      Intent openIntent = new Intent(context, MainActivity.class);
+                      openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                      PendingIntent openPi = PendingIntent.getActivity(
+                          context, 7890, openIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+                      NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_UPCOMING)
+                          .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                          .setContentTitle(head)
+                          .setContentText(body)
+                          .setPriority(NotificationCompat.PRIORITY_LOW)
+                          .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                          .setOngoing(false)
+                          .setAutoCancel(true)
+                          .setContentIntent(openPi);
+                      int nid = UPCOMING_NOTIF_BASE + Math.max(1, reqCode - 1000);
+                      nm.notify(nid, b.build());
                   }} catch (Exception ignored) {{}}
               }}
 
@@ -710,7 +795,16 @@ jobs:
                           return;
                       }}
 
+                      if (ACTION_UPCOMING.equals(action)) {{
+                          int reqCode = intent.getIntExtra("reqCode", 1001);
+                          long triggerAt = intent.getLongExtra("triggerAtMillis", System.currentTimeMillis());
+                          String upTitle = intent.getStringExtra("title");
+                          postUpcomingNotification(context, reqCode, triggerAt, upTitle);
+                          return;
+                      }}
+
                       // Default: ACTION_RING
+                      cancelUpcomingNotifications(context);
                       stopRinging(context);
                       String title = intent != null ? intent.getStringExtra("title") : null;
                       String tone = intent != null ? intent.getStringExtra("tone") : null;
@@ -1206,7 +1300,7 @@ jobs:
           REAVA_KEY_ALIAS: ${{ secrets.REAVA_KEY_ALIAS }}
         run: |
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle || true
-          sed -i "s/versionName \"1.0\"/versionName \"2.3.${{ github.run_number }}\"/" app/build.gradle || true
+          sed -i "s/versionName \"1.0\"/versionName \"2.4.${{ github.run_number }}\"/" app/build.gradle || true
           echo "$REAVA_KEYSTORE_B64" | base64 -d > app/reava-release.p12
           python3 - <<'PY'
           p = "app/build.gradle"

@@ -498,6 +498,118 @@ function formatEventDate(dateStr: string, recurrence: EventRecurrence): string {
   return `${day} ${mLabel} ${parts[0]}`;
 }
 
+/* Soft left-swipe row revealing a muted red delete action right next to the alarm toggle */
+function SwipeableAlarmRow({
+  isOpen,
+  onOpenChange,
+  onClick,
+  onDelete,
+  children,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onClick: () => void;
+  onDelete: () => void;
+  children: React.ReactNode;
+}) {
+  const ACTION_W = 76;
+  const [dragX, setDragX] = useState<number | null>(null);
+  const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const lockedAxisRef = useRef<'x' | 'y' | null>(null);
+  const didSwipeRef = useRef(false);
+
+  const offset = dragX !== null ? dragX : isOpen ? -ACTION_W : 0;
+
+  return (
+    <div className="relative overflow-hidden">
+      {/* Soft muted red delete zone revealed right next to the alarm toggle */}
+      <div
+        className="absolute inset-y-0 right-0 flex items-center justify-center bg-[#DC5A52] active:bg-[#C94B43] transition-opacity"
+        style={{
+          width: `${ACTION_W}px`,
+          opacity: offset < -4 ? 1 : 0,
+          pointerEvents: isOpen ? 'auto' : 'none',
+        }}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenChange(false);
+            onDelete();
+          }}
+          aria-label="Supprimer l'alarme"
+          className="w-full h-full flex items-center justify-center text-white"
+        >
+          <Trash2 className="w-[21px] h-[21px]" strokeWidth={2} />
+        </button>
+      </div>
+
+      {/* Sliding alarm row foreground */}
+      <div
+        className="relative bg-white dark:bg-[#101211]"
+        style={{
+          transform: `translateX(${offset}px)`,
+          transition: dragX !== null ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+          willChange: 'transform',
+        }}
+        onTouchStart={(e) => {
+          startXRef.current = e.touches[0].clientX;
+          startYRef.current = e.touches[0].clientY;
+          lockedAxisRef.current = null;
+          didSwipeRef.current = false;
+        }}
+        onTouchMove={(e) => {
+          if (startXRef.current === null || startYRef.current === null) return;
+          const dx = e.touches[0].clientX - startXRef.current;
+          const dy = e.touches[0].clientY - startYRef.current;
+          if (lockedAxisRef.current === null) {
+            if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+              lockedAxisRef.current = 'x';
+            } else if (Math.abs(dy) > 8) {
+              lockedAxisRef.current = 'y';
+            }
+          }
+          if (lockedAxisRef.current === 'x') {
+            didSwipeRef.current = true;
+            const base = isOpen ? -ACTION_W : 0;
+            let next = base + dx;
+            if (next > 0) next = 0;
+            if (next < -ACTION_W) {
+              next = -ACTION_W + (next + ACTION_W) * 0.25;
+            }
+            setDragX(next);
+          }
+        }}
+        onTouchEnd={() => {
+          if (lockedAxisRef.current === 'x' && dragX !== null) {
+            const shouldOpen = dragX <= -(ACTION_W * 0.45);
+            onOpenChange(shouldOpen);
+          }
+          setDragX(null);
+          startXRef.current = null;
+          startYRef.current = null;
+          lockedAxisRef.current = null;
+        }}
+        onClick={() => {
+          if (didSwipeRef.current) {
+            didSwipeRef.current = false;
+            return;
+          }
+          if (isOpen) {
+            onOpenChange(false);
+            return;
+          }
+          onClick();
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /* Native-grade mechanical wheel column with inertia/momentum physics & realistic gear-tooth click */
 function TimeWheelColumn({
   value,
@@ -523,7 +635,7 @@ function TimeWheelColumn({
   const velocityRef = useRef<number>(0); // px per ms
   const rafRef = useRef<number | null>(null);
 
-  const STEP_PX = 28;
+  const STEP_PX = 24;
   const clampOrWrap = (n: number) => (wrapMode ? ((n % max) + max) % max : Math.max(0, Math.min(max - 1, n)));
   const formatItem = (n: number) => (labels ? labels[n] ?? '' : String(n).padStart(2, '0'));
 
@@ -548,10 +660,10 @@ function TimeWheelColumn({
 
   const startInertia = (initialVelPxPerMs: number) => {
     stopInertia();
-    // Cap velocity cleanly so fast flicks feel smooth and controlled
-    const maxVel = 1.45;
+    // Strong realistic physical flywheel momentum that slows down smoothly with gear clicks on every step
+    const maxVel = 3.8;
     let vel = Math.max(-maxVel, Math.min(maxVel, initialVelPxPerMs));
-    if (Math.abs(vel) < 0.14) return;
+    if (Math.abs(vel) < 0.12) return;
     let prevTs = performance.now();
     let carry = 0;
 
@@ -564,8 +676,8 @@ function TimeWheelColumn({
         stepBy(dir);
         carry -= Math.sign(carry) * STEP_PX;
       }
-      vel *= Math.pow(0.915, dt / 16);
-      if (Math.abs(vel) > 0.045) {
+      vel *= Math.pow(0.955, dt / 16);
+      if (Math.abs(vel) > 0.035) {
         rafRef.current = requestAnimationFrame(tick);
       } else {
         rafRef.current = null;
@@ -597,8 +709,10 @@ function TimeWheelColumn({
         const nowTs = performance.now();
         const dy = y - lastYRef.current;
         const dt = Math.max(1, nowTs - lastTimeRef.current);
-        // Smooth velocity estimate
-        velocityRef.current = velocityRef.current * 0.45 + (dy / dt) * 0.55;
+        if (Math.abs(dy) > 0.5) {
+          const instVel = dy / dt;
+          velocityRef.current = velocityRef.current * 0.3 + instVel * 0.7;
+        }
         accumPxRef.current += dy;
         while (Math.abs(accumPxRef.current) >= STEP_PX) {
           const dir = accumPxRef.current < 0 ? 1 : -1;
@@ -610,8 +724,8 @@ function TimeWheelColumn({
       }}
       onTouchEnd={() => {
         lastYRef.current = null;
-        if (wrapMode && Math.abs(velocityRef.current) > 0.16) {
-          startInertia(velocityRef.current);
+        if (wrapMode && Math.abs(velocityRef.current) > 0.12) {
+          startInertia(velocityRef.current * 1.15);
         }
       }}
     >
@@ -887,6 +1001,7 @@ export function AlarmApp() {
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
   const [alarmOpenedFromGroup, setAlarmOpenedFromGroup] = useState(false);
   const [editingAlarmId, setEditingAlarmId] = useState<string | null>(null);
+  const [swipedAlarmId, setSwipedAlarmId] = useState<string | null>(null);
   const [formHour, setFormHour] = useState(7);
   const [formMin, setFormMin] = useState(0);
   const [formLabel, setFormLabel] = useState('');
@@ -1287,10 +1402,11 @@ export function AlarmApp() {
 
   // Alarm CRUD
   const openNewAlarm = (fromGroup = false) => {
+    const nowDt = new Date();
     setAlarmOpenedFromGroup(fromGroup);
     setEditingAlarmId(null);
-    setFormHour(7);
-    setFormMin(0);
+    setFormHour(nowDt.getHours());
+    setFormMin(nowDt.getMinutes());
     setFormLabel('');
     setFormDays([]);
     setFormTone(fromGroup ? grpTone : 'default');
@@ -1673,38 +1789,42 @@ export function AlarmApp() {
           {tab === 'alarms' && (
             <div className="divide-y divide-neutral-100">
               {alarms.map((a) => (
-                <div
+                <SwipeableAlarmRow
                   key={a.id}
+                  isOpen={swipedAlarmId === a.id}
+                  onOpenChange={(open) => setSwipedAlarmId(open ? a.id : null)}
                   onClick={() => openEditAlarm(a, false)}
-                  className="py-4 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition"
+                  onDelete={() => setAlarms((prev) => prev.filter((it) => it.id !== a.id))}
                 >
-                  <div className="min-w-0">
-                    {(() => {
-                      const ft = formatDisplayTime(a.time);
-                      return (
-                        <div className={`flex items-baseline gap-1.5 leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
-                          <span className="text-[34px] font-light">{ft.main}</span>
-                          {ft.meridiem && <span className="text-[14px] font-medium tracking-wide">{ft.meridiem}</span>}
-                        </div>
-                      );
-                    })()}
-                    <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
-                      {formatSuccinctSubtitle(a.days, a.label)}
+                  <div className="py-4 flex items-center justify-between gap-3 cursor-pointer active:bg-neutral-50 transition">
+                    <div className="min-w-0">
+                      {(() => {
+                        const ft = formatDisplayTime(a.time);
+                        return (
+                          <div className={`flex items-baseline gap-1.5 leading-none tracking-tight reava-tabular ${a.enabled ? 'text-[#1a1a1a]' : 'text-[#9e9e9e]'}`}>
+                            <span className="text-[34px] font-light">{ft.main}</span>
+                            {ft.meridiem && <span className="text-[14px] font-medium tracking-wide">{ft.meridiem}</span>}
+                          </div>
+                        );
+                      })()}
+                      <div className="text-[11.5px] text-[#a3a3a3] mt-1.5 truncate">
+                        {formatSuccinctSubtitle(a.days, a.label)}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => setAlarms((prev) => prev.map((it) => (it.id === a.id ? { ...it, enabled: !it.enabled } : it)))}
+                        aria-label="Activer ou désactiver"
+                        className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
+                          a.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
+                        }`}
+                      >
+                        <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
+                      </button>
                     </div>
                   </div>
-
-                  <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => setAlarms((prev) => prev.map((it) => (it.id === a.id ? { ...it, enabled: !it.enabled } : it)))}
-                      aria-label="Activer ou désactiver"
-                      className={`w-[44px] h-[25px] rounded-full p-[3px] transition flex items-center ${
-                        a.enabled ? 'bg-[#1db954] justify-end' : 'bg-[#c7c7cc] justify-start'
-                      }`}
-                    >
-                      <span className="w-[19px] h-[19px] rounded-full bg-white shadow-sm" />
-                    </button>
-                  </div>
-                </div>
+                </SwipeableAlarmRow>
               ))}
             </div>
           )}
