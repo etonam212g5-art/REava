@@ -3,17 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Yi Ngo · Carnet comptable vocal dans WhatsApp (SYSCOHADA SMT)</title>
+  <title>Yi Ngo · Suivi financier privé sur WhatsApp</title>
   <style>
     :root {
       --navy: #0F172A;
-      --navy-soft: #1E293B;
       --sky: #0EA5E9;
       --sky-light: #38BDF8;
       --sky-deep: #0369A1;
       --sky-bg: #F0F9FF;
       --green: #15803D;
-      --green-bg: #DCFCE7;
       --soft: #F8FAFC;
       --border: #E2E8F0;
       --muted: #475569;
@@ -25,7 +23,65 @@
       color: var(--navy);
       background: #FFFFFF;
       line-height: 1.6;
+      overflow-x: hidden;
     }
+
+    /* Écran de chargement fluide */
+    #preloader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: #0F172A;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #preloader.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .loader-logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #FFFFFF;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 2px;
+    }
+    .loader-badge {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--sky-light), var(--sky-deep));
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      letter-spacing: 0;
+    }
+    .loader-track {
+      width: 180px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .loader-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--sky-light), #FFFFFF);
+      border-radius: 999px;
+      animation: loadFill 0.85s ease forwards;
+    }
+    @keyframes loadFill {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+
     header {
       position: sticky;
       top: 0;
@@ -35,7 +91,7 @@
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
-      max-width: 1080px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 16px 24px;
       display: flex;
@@ -60,13 +116,13 @@
       color: #FFFFFF;
       display: grid;
       place-items: center;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 800;
     }
     .brand-pill {
       color: var(--sky-deep);
       font-weight: 600;
-      font-size: 12.5px;
+      font-size: 12px;
       padding: 3px 10px;
       border-radius: 999px;
       background: #E0F2FE;
@@ -74,19 +130,18 @@
     nav a {
       color: var(--muted);
       text-decoration: none;
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 500;
-      margin-left: 24px;
-      transition: color 0.15s;
+      margin-left: 22px;
     }
     nav a:hover { color: var(--sky-deep); }
 
     .hero-wrap {
-      background: radial-gradient(circle at 80% 10%, #E0F2FE 0%, #FFFFFF 55%);
+      background: radial-gradient(circle at 82% 12%, #E0F2FE 0%, #FFFFFF 55%);
       border-bottom: 1px solid var(--border);
     }
     .hero {
-      max-width: 1080px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 64px 24px 72px;
       display: grid;
@@ -96,7 +151,6 @@
     }
     @media (max-width: 860px) {
       .hero { grid-template-columns: 1fr; padding: 44px 20px 56px; }
-      nav a { margin-left: 14px; font-size: 13.5px; }
     }
     .tag {
       display: inline-flex;
@@ -110,178 +164,150 @@
       padding: 6px 14px;
       border-radius: 999px;
       margin-bottom: 20px;
-      box-shadow: 0 2px 8px rgba(14, 165, 233, 0.08);
     }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--green);
-    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
     h1 {
       font-size: 42px;
       line-height: 1.15;
       letter-spacing: -0.02em;
       margin-bottom: 18px;
-      color: var(--navy);
     }
     @media (max-width: 600px) { h1 { font-size: 32px; } }
     .lead {
       font-size: 17.5px;
       color: var(--muted);
       margin-bottom: 28px;
-      max-width: 560px;
+      max-width: 540px;
     }
     .hero-metrics {
       display: flex;
       flex-wrap: wrap;
-      gap: 24px;
-      margin-top: 24px;
+      gap: 26px;
       padding-top: 22px;
       border-top: 1px solid var(--border);
     }
-    .hm-item strong {
-      display: block;
-      font-size: 20px;
-      color: var(--navy);
-    }
-    .hm-item span {
-      font-size: 13px;
-      color: var(--muted);
-    }
+    .hm-item strong { display: block; font-size: 19px; color: var(--navy); }
+    .hm-item span { font-size: 13px; color: var(--muted); }
 
-    /* Interactive WhatsApp Phone Preview */
+    /* Téléphone WhatsApp discret : vocaux visibles, rendu protégé/flouté */
     .phone-shell {
       background: var(--navy);
       border-radius: 28px;
       padding: 12px;
-      box-shadow: 0 24px 54px rgba(15, 23, 42, 0.18);
+      box-shadow: 0 24px 54px rgba(15, 23, 42, 0.16);
     }
     .phone-screen {
       background: #EFEAE2;
       border-radius: 20px;
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
     }
     .wa-top {
       background: #075E54;
       color: #FFFFFF;
       padding: 12px 16px;
       display: flex;
-      align-items: center;
       justify-content: space-between;
+      align-items: center;
       font-size: 14px;
       font-weight: 600;
     }
     .wa-top small { font-weight: 400; opacity: 0.85; font-size: 12px; }
     .wa-body {
-      padding: 14px;
+      padding: 16px 14px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
     .wa-voice {
       align-self: flex-end;
       background: #D9FDD3;
-      color: var(--navy);
-      padding: 10px 13px;
+      padding: 10px 14px;
       border-radius: 14px 14px 4px 14px;
-      font-size: 13px;
-      max-width: 92%;
+      width: 84%;
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
     }
-    .wa-voice-bar {
+    .wave-row {
       display: flex;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 4px;
-      font-weight: 700;
-      font-size: 12px;
-      color: #075E54;
+      gap: 10px;
     }
-    .yi-card {
-      background: #FFFFFF;
+    .play-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #075E54;
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+    .bars {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 22px;
+      flex: 1;
+    }
+    .bars i {
+      display: block;
+      width: 3px;
+      border-radius: 3px;
+      background: #075E54;
+      opacity: 0.72;
+    }
+    .voice-time {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 4px;
+      text-align: right;
+    }
+
+    /* Réponse protégée / floutée (zéro divulgation du design interne) */
+    .blurred-wrap {
+      position: relative;
+      align-self: flex-start;
+      width: 88%;
       border-radius: 14px;
       overflow: hidden;
-      border: 1px solid var(--border);
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
-      transition: opacity 0.2s ease;
-    }
-    .yi-card-head {
-      background: var(--sky-light);
-      padding: 12px;
-      text-align: center;
-    }
-    .yi-card-badge {
-      display: inline-block;
       background: #FFFFFF;
-      color: var(--sky-deep);
-      font-weight: 800;
-      font-size: 11.5px;
-      letter-spacing: 0.6px;
-      padding: 5px 14px;
-      border-radius: 999px;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
     }
-    .yi-card-rows {
-      padding: 12px 14px;
-      font-size: 13px;
+    .blurred-content {
+      padding: 14px;
+      filter: blur(7px);
+      user-select: none;
+      pointer-events: none;
+      opacity: 0.85;
     }
-    .yi-row {
+    .fake-head { height: 26px; border-radius: 8px; background: var(--sky-light); margin-bottom: 12px; }
+    .fake-line { height: 11px; border-radius: 6px; background: #CBD5E1; margin-bottom: 9px; }
+    .fake-line.short { width: 65%; }
+    .fake-res { height: 28px; border-radius: 8px; background: #DCFCE7; margin-top: 10px; }
+    .lock-overlay {
+      position: absolute;
+      inset: 0;
       display: flex;
-      justify-content: space-between;
-      padding: 6px 0;
-      border-bottom: 1px solid #F1F5F9;
-    }
-    .yi-row:last-child { border-bottom: none; }
-    .yi-res {
-      margin: 4px 12px 10px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: var(--sky-bg);
-      border: 1px solid var(--sky-light);
-      display: flex;
-      justify-content: space-between;
+      flex-direction: column;
       align-items: center;
-      font-weight: 700;
-      font-size: 13.5px;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      background: rgba(255, 255, 255, 0.35);
     }
-    .yi-res .amt { color: var(--green); }
-    .yi-foot {
-      padding: 8px 14px;
-      border-top: 1px solid #F1F5F9;
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .demo-tabs {
-      display: flex;
-      gap: 6px;
-      padding: 10px 12px 12px;
-      background: #FFFFFF;
-      border-top: 1px solid var(--border);
-    }
-    .demo-btn {
-      flex: 1;
-      border: 1px solid var(--border);
-      background: var(--soft);
-      color: var(--navy);
+    .lock-pill {
+      background: var(--navy);
+      color: #FFFFFF;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 7px 6px;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .demo-btn.active {
-      background: var(--sky-deep);
-      color: #FFFFFF;
-      border-color: var(--sky-deep);
+      padding: 6px 14px;
+      border-radius: 999px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
     }
 
     section.block {
-      max-width: 1080px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 64px 24px;
     }
@@ -297,30 +323,23 @@
       font-size: 30px;
       line-height: 1.25;
       margin-bottom: 14px;
-      color: var(--navy);
     }
     .sec-sub {
       font-size: 16px;
       color: var(--muted);
-      max-width: 660px;
-      margin-bottom: 36px;
+      max-width: 640px;
+      margin-bottom: 34px;
     }
-
     .grid-3 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 22px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 20px;
     }
     .feature-card {
       background: #FFFFFF;
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 26px;
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
-    }
-    .feature-card:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
+      padding: 24px;
     }
     .step-num {
       width: 32px;
@@ -332,91 +351,74 @@
       font-size: 14px;
       display: grid;
       place-items: center;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
-    .feature-card h3 { font-size: 17.5px; margin-bottom: 8px; }
+    .feature-card h3 { font-size: 17px; margin-bottom: 8px; }
     .feature-card p { font-size: 14.5px; color: var(--muted); }
 
-    /* Report Showcase Band */
-    .report-band {
+    /* Section courbe épurée (courbe pure uniquement, pas de diagramme à barres) */
+    .curve-band {
       background: var(--soft);
       border-top: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
     }
-    .report-grid {
+    .curve-grid {
       display: grid;
-      grid-template-columns: 1fr 1.1fr;
+      grid-template-columns: 0.95fr 1.05fr;
       gap: 36px;
       align-items: center;
     }
-    @media (max-width: 860px) { .report-grid { grid-template-columns: 1fr; } }
-    .chart-box {
+    @media (max-width: 860px) { .curve-grid { grid-template-columns: 1fr; } }
+    .curve-card {
       background: #FFFFFF;
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
     }
-    .chart-head {
+    .curve-head {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .chart-head strong { font-size: 15px; }
-    .chart-head span { font-size: 12px; color: var(--sky-deep); font-weight: 600; }
-
-    .check-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-top: 18px;
-    }
-    .check-list li {
-      font-size: 15px;
-      color: var(--navy);
-      padding-left: 24px;
-      position: relative;
-    }
-    .check-list li::before {
-      content: "✓";
-      position: absolute;
-      left: 0;
-      color: var(--green);
-      font-weight: 800;
-    }
-
-    /* Pricing & Trust */
-    .pricing-card {
-      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
-      color: #FFFFFF;
-      border-radius: 18px;
-      padding: 36px;
-      display: grid;
-      grid-template-columns: 1.3fr 0.7fr;
-      gap: 28px;
       align-items: center;
+      margin-bottom: 12px;
     }
-    @media (max-width: 760px) { .pricing-card { grid-template-columns: 1fr; padding: 26px; } }
-    .pricing-card h3 { font-size: 24px; margin-bottom: 10px; }
-    .pricing-card p { color: #CBD5E1; font-size: 15px; }
-    .price-box {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      border-radius: 14px;
-      padding: 22px;
-      text-align: center;
+    .curve-head strong { font-size: 14.5px; color: var(--navy); }
+    .curve-head span {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--green);
+      background: #DCFCE7;
+      padding: 3px 10px;
+      border-radius: 999px;
     }
-    .price-box .big { font-size: 32px; font-weight: 800; color: var(--sky-light); }
-    .price-box .sub { font-size: 13px; color: #E2E8F0; margin-top: 4px; }
+
+    .trust-box {
+      background: var(--navy);
+      color: #FFFFFF;
+      border-radius: 16px;
+      padding: 34px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+    }
+    .trust-box h3 { font-size: 22px; margin-bottom: 6px; }
+    .trust-box p { color: #CBD5E1; font-size: 15px; max-width: 620px; }
+    .trust-pill {
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--sky-light);
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+    }
 
     footer {
       border-top: 1px solid var(--border);
       padding: 28px 24px;
-      max-width: 1080px;
+      max-width: 1060px;
       margin: 0 auto;
       display: flex;
       flex-wrap: wrap;
@@ -429,6 +431,14 @@
   </style>
 </head>
 <body>
+  <div id="preloader" aria-hidden="true">
+    <div class="loader-logo">
+      <span class="loader-badge">YN</span>
+      <span>YI NGO</span>
+    </div>
+    <div class="loader-track"><div class="loader-bar"></div></div>
+  </div>
+
   <header>
     <div class="nav-inner">
       <a href="#" class="brand">
@@ -436,9 +446,8 @@
         YI NGO <span class="brand-pill">Avancer</span>
       </a>
       <nav>
-        <a href="#fonctionnement">Fonctionnement</a>
-        <a href="#rapports">États SMT</a>
-        <a href="#tarif">Offre</a>
+        <a href="#approche">Approche</a>
+        <a href="#evolution">Évolution</a>
         <a href="confidentialite.html">Confidentialité</a>
       </nav>
     </div>
@@ -447,157 +456,143 @@
   <div class="hero-wrap">
     <section class="hero">
       <div>
-        <div class="tag"><span class="dot"></span> Conforme au SYSCOHADA · Système Minimal de Trésorerie</div>
-        <h1>La comptabilité vocale privée, directement dans WhatsApp.</h1>
+        <div class="tag"><span class="dot"></span> Norme SYSCOHADA · Système Minimal de Trésorerie</div>
+        <h1>Pilotez votre activité simplement, par la voix, dans WhatsApp.</h1>
         <p class="lead">
-          Yi Ngo aide les commerçants et artisans d'Afrique de l'Ouest à connaître leur vrai bénéfice net
-          grâce à un simple vocal de 10 secondes le soir, sans aucune application à installer.
+          Yi Ngo accompagne les commerçants et artisans d'Afrique de l'Ouest dans le suivi confidentiel
+          de leur trésorerie au quotidien, sans application supplémentaire à installer.
         </p>
         <div class="hero-metrics">
-          <div class="hm-item"><strong>10 secondes</strong><span>par soir sur WhatsApp</span></div>
-          <div class="hm-item"><strong>14 jours</strong><span>d'essai offert sans engagement</span></div>
-          <div class="hm-item"><strong>100 % privé</strong><span>zéro partage sans votre accord</span></div>
+          <div class="hm-item"><strong>10 secondes</strong><span>par jour sur WhatsApp</span></div>
+          <div class="hm-item"><strong>Confidentiel</strong><span>réservé aux inscrits</span></div>
+          <div class="hm-item"><strong>Lomé, Togo</strong><span>Espace OHADA</span></div>
         </div>
       </div>
 
       <div class="phone-shell">
         <div class="phone-screen">
           <div class="wa-top">
-            <div>Yi Ngo · Carnet SMT</div>
-            <small>En ligne</small>
+            <div>Yi Ngo</div>
+            <small>Espace privé</small>
           </div>
           <div class="wa-body">
             <div class="wa-voice">
-              <div class="wa-voice-bar">Note vocale · 0:09</div>
-              <div id="demoTranscript">« Aujourd'hui j'ai vendu 55 600 francs, payé 2 300 de zém et pris 3 500 pour la maison. »</div>
+              <div class="wave-row">
+                <div class="play-dot">&#9654;</div>
+                <div class="bars">
+                  <i style="height:8px"></i><i style="height:16px"></i><i style="height:20px"></i><i style="height:12px"></i>
+                  <i style="height:18px"></i><i style="height:10px"></i><i style="height:22px"></i><i style="height:14px"></i>
+                  <i style="height:9px"></i><i style="height:19px"></i><i style="height:15px"></i><i style="height:11px"></i>
+                  <i style="height:17px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:10px"></i>
+                </div>
+              </div>
+              <div class="voice-time">0:09 · 18:42</div>
             </div>
-            <div class="yi-card" id="demoCard">
-              <div class="yi-card-head"><span class="yi-card-badge" id="demoBadge">YI NGO · RELEVÉ SMT</span></div>
-              <div class="yi-card-rows" id="demoRows">
-                <div class="yi-row"><span>Ventes / Produits</span><strong>55 600 FCFA</strong></div>
-                <div class="yi-row"><span>Achats / Charges</span><strong>2 300 FCFA</strong></div>
-                <div class="yi-row"><span>Retrait personnel (maison)</span><strong>3 500 FCFA</strong></div>
+
+            <div class="blurred-wrap">
+              <div class="blurred-content">
+                <div class="fake-head"></div>
+                <div class="fake-line"></div>
+                <div class="fake-line short"></div>
+                <div class="fake-line"></div>
+                <div class="fake-res"></div>
               </div>
-              <div class="yi-res">
-                <span id="demoResLabel">Résultat d'exploitation</span>
-                <span class="amt" id="demoResVal">+53 300 FCFA</span>
-              </div>
-              <div class="yi-foot">
-                <span id="demoDate">09/12/2026</span>
-                <span>BILAN · PDF · FORMULAIRE</span>
+              <div class="lock-overlay">
+                <div class="lock-pill">Synthèse privée · Accès réservé</div>
               </div>
             </div>
-          </div>
-          <div class="demo-tabs">
-            <button class="demo-btn active" onclick="setDemo(0, this)">Vocal du jour</button>
-            <button class="demo-btn" onclick="setDemo(1, this)">Crédits & Dettes</button>
-            <button class="demo-btn" onclick="setDemo(2, this)">Bilan du mois</button>
+
+            <div class="wa-voice" style="width: 72%;">
+              <div class="wave-row">
+                <div class="play-dot">&#9654;</div>
+                <div class="bars">
+                  <i style="height:10px"></i><i style="height:18px"></i><i style="height:12px"></i><i style="height:20px"></i>
+                  <i style="height:15px"></i><i style="height:9px"></i><i style="height:17px"></i><i style="height:13px"></i>
+                  <i style="height:19px"></i><i style="height:11px"></i><i style="height:14px"></i><i style="height:8px"></i>
+                </div>
+              </div>
+              <div class="voice-time">0:06 · 19:05</div>
+            </div>
           </div>
         </div>
       </div>
     </section>
   </div>
 
-  <section id="fonctionnement" class="block">
-    <div class="sec-eyebrow">Simplicité terrain</div>
-    <h2 class="sec-title">Un geste naturel qui remplace le cahier brouillon.</h2>
-    <p class="sec-sub">Conçu pour le rythme réel des boutiques : même enregistré hors-ligne, chaque vocal conserve sa vraie date comptable.</p>
+  <section id="approche" class="block">
+    <div class="sec-eyebrow">Une approche discrète</div>
+    <h2 class="sec-title">Conçu pour la réalité quotidienne du commerce.</h2>
+    <p class="sec-sub">Un espace structuré pour suivre sereinement vos entrées, vos charges et la santé réelle de votre activité.</p>
     <div class="grid-3">
       <div class="feature-card">
         <div class="step-num">01</div>
-        <h3>Vocal ou mode écrit</h3>
-        <p>Dictez vos ventes, achats, transports, crédits clients et dettes fournisseurs, ou utilisez la commande FORMULAIRE.</p>
+        <h3>Simple à adopter</h3>
+        <p>Un geste vocal naturel dans WhatsApp, adapté au rythme du terrain, même en cas de connexion intermittente.</p>
       </div>
       <div class="feature-card">
         <div class="step-num">02</div>
-        <h3>Boutique séparée de la maison</h3>
-        <p>Vos prélèvements personnels sont classés à part (Capital 1A) afin de ne jamais fausser la rentabilité réelle de votre boutique.</p>
+        <h3>Clarté financière</h3>
+        <p>Distinction rigoureuse entre votre activité commerciale et vos dépenses personnelles pour y voir clair chaque mois.</p>
       </div>
       <div class="feature-card">
         <div class="step-num">03</div>
-        <h3>Correction sous 24 heures</h3>
-        <p>Une erreur de dictée ? Répondez simplement ANNULER au vocal concerné dans les 24 heures pour mettre votre bilan à jour.</p>
+        <h3>États normalisés</h3>
+        <p>Des documents structurés selon le référentiel SYSCOHADA SMT, prêts lorsque vous souhaitez grandir.</p>
       </div>
     </div>
   </section>
 
-  <div id="rapports" class="report-band">
+  <div id="evolution" class="curve-band">
     <section class="block">
-      <div class="report-grid">
+      <div class="curve-grid">
         <div>
-          <div class="sec-eyebrow">États financiers officiels</div>
-          <h2 class="sec-title">Des documents propres, prêts pour vos décisions et vos partenaires.</h2>
-          <p class="sec-sub" style="margin-bottom: 12px;">
-            Chaque mois et chaque fin d'année, Yi Ngo vous remet des documents PDF clairs au nom de votre activité, structurés selon le référentiel OHADA.
+          <div class="sec-eyebrow">Vision sur 12 mois</div>
+          <h2 class="sec-title">Visualisez la progression réelle de votre activité.</h2>
+          <p class="sec-sub" style="margin-bottom: 0;">
+            Repérez vos mois les plus forts, maîtrisez vos périodes creuses et mesurez la trajectoire
+            de votre commerce tout au long de l'année.
           </p>
-          <ul class="check-list">
-            <li>Chaque mois : Compte de Résultat officiel (1 page) et carte bilan du mois.</li>
-            <li>En fin d'exercice : Bilan Annuel complet (2 pages équilibrées au franc près).</li>
-            <li>Courbe d'évolution de marchés sur 12 mois avec analyse mensuelle détaillée.</li>
-            <li>Code de vérification cryptographique unique pour prévenir toute falsification.</li>
-          </ul>
         </div>
-        <div class="chart-box">
-          <div class="chart-head">
-            <strong>COURBE D'ÉVOLUTION DE MARCHÉS</strong>
-            <span>Exercice 12 mois · FCFA</span>
+
+        <div class="curve-card">
+          <div class="curve-head">
+            <strong>Trajectoire annuelle</strong>
+            <span>Tendance positive</span>
           </div>
-          <svg viewBox="0 0 460 210" width="100%" aria-label="Exemple de courbe d'évolution de marchés">
-            <line x1="26" y1="180" x2="448" y2="180" stroke="#CBD5E1" stroke-width="1.2" />
-            <line x1="26" y1="130" x2="448" y2="130" stroke="#E2E8F0" stroke-width="1" />
-            <line x1="26" y1="80" x2="448" y2="80" stroke="#E2E8F0" stroke-width="1" />
-            <line x1="26" y1="30" x2="448" y2="30" stroke="#E2E8F0" stroke-width="1" />
-            <!-- Barres Ventes (bleu) & Charges (gris) sur 12 mois -->
-            <g fill="#0EA5E9">
-              <rect x="34" y="102" width="11" height="78" rx="2" /><rect x="69" y="106" width="11" height="74" rx="2" />
-              <rect x="104" y="90" width="11" height="90" rx="2" /><rect x="139" y="72" width="11" height="108" rx="2" />
-              <rect x="174" y="86" width="11" height="94" rx="2" /><rect x="209" y="56" width="11" height="124" rx="2" />
-              <rect x="244" y="94" width="11" height="86" rx="2" /><rect x="279" y="92" width="11" height="88" rx="2" />
-              <rect x="314" y="66" width="11" height="114" rx="2" /><rect x="349" y="82" width="11" height="98" rx="2" />
-              <rect x="384" y="68" width="11" height="112" rx="2" /><rect x="419" y="34" width="11" height="146" rx="2" />
-            </g>
-            <g fill="#CBD5E1">
-              <rect x="47" y="122" width="11" height="58" rx="2" /><rect x="82" y="124" width="11" height="56" rx="2" />
-              <rect x="117" y="114" width="11" height="66" rx="2" /><rect x="152" y="102" width="11" height="78" rx="2" />
-              <rect x="187" y="112" width="11" height="68" rx="2" /><rect x="222" y="92" width="11" height="88" rx="2" />
-              <rect x="257" y="118" width="11" height="62" rx="2" /><rect x="292" y="116" width="11" height="64" rx="2" />
-              <rect x="327" y="98" width="11" height="82" rx="2" /><rect x="362" y="109" width="11" height="71" rx="2" />
-              <rect x="397" y="100" width="11" height="80" rx="2" /><rect x="432" y="78" width="11" height="102" rx="2" />
-            </g>
-            <!-- Moyenne pointillee -->
-            <line x1="26" y1="150" x2="448" y2="150" stroke="#64748B" stroke-width="1" stroke-dasharray="4 3" />
-            <!-- Courbe Benefice net -->
-            <polyline fill="none" stroke="#15803D" stroke-width="2.6"
-              points="46,160 81,162 116,156 151,148 186,154 221,143 256,157 291,156 326,146 361,152 396,147 431,135" />
-            <g fill="#FFFFFF" stroke="#15803D" stroke-width="2">
-              <circle cx="46" cy="160" r="3.5" /><circle cx="151" cy="148" r="3.5" />
-              <circle cx="221" cy="143" r="3.5" /><circle cx="326" cy="146" r="3.5" /><circle cx="431" cy="135" r="4.5" />
-            </g>
-            <g fill="#64748B" font-size="9.5" text-anchor="middle">
-              <text x="46" y="196">Jan</text><text x="81" y="196">Fév</text><text x="116" y="196">Mar</text>
-              <text x="151" y="196">Avr</text><text x="186" y="196">Mai</text><text x="221" y="196">Juin</text>
-              <text x="256" y="196">Juil</text><text x="291" y="196">Août</text><text x="326" y="196">Sept</text>
-              <text x="361" y="196">Oct</text><text x="396" y="196">Nov</text><text x="431" y="196" fill="#0F172A" font-weight="700">Déc</text>
-            </g>
+          <svg viewBox="0 0 460 190" width="100%" aria-label="Courbe lisse d'évolution d'activité">
+            <defs>
+              <linearGradient id="curveGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#38BDF8" />
+                <stop offset="55%" stop-color="#0EA5E9" />
+                <stop offset="100%" stop-color="#15803D" />
+              </linearGradient>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.0" />
+              </linearGradient>
+            </defs>
+            <line x1="20" y1="160" x2="444" y2="160" stroke="#E2E8F0" stroke-width="1" />
+            <line x1="20" y1="112" x2="444" y2="112" stroke="#F1F5F9" stroke-width="1" />
+            <line x1="20" y1="64" x2="444" y2="64" stroke="#F1F5F9" stroke-width="1" />
+            <path d="M 24 136 C 64 138, 86 118, 122 104 C 158 90, 184 114, 222 86 C 260 58, 294 94, 336 68 C 378 42, 404 54, 440 28 L 440 160 L 24 160 Z"
+                  fill="url(#areaGrad)" />
+            <path d="M 24 136 C 64 138, 86 118, 122 104 C 158 90, 184 114, 222 86 C 260 58, 294 94, 336 68 C 378 42, 404 54, 440 28"
+                  fill="none" stroke="url(#curveGrad)" stroke-width="3.6" stroke-linecap="round" />
+            <circle cx="222" cy="86" r="4.5" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="2.5" />
+            <circle cx="440" cy="28" r="5.5" fill="#FFFFFF" stroke="#15803D" stroke-width="3" />
           </svg>
         </div>
       </div>
     </section>
   </div>
 
-  <section id="tarif" class="block">
-    <div class="pricing-card">
+  <section class="block">
+    <div class="trust-box">
       <div>
-        <h3>Essayez gratuitement pendant 14 jours, sans aucun frais d'entrée.</h3>
-        <p>
-          Testez Yi Ngo sur votre activité réelle. Vos données demeurent strictement privées et ne sont jamais
-          transmises sans votre accord explicite.
-        </p>
+        <h3>Confidentialité absolue</h3>
+        <p>Vos chiffres restent strictement privés. Aucune information n'est partagée avec un tiers sans votre accord explicite.</p>
       </div>
-      <div class="price-box">
-        <div class="big">1 000 FCFA</div>
-        <div class="sub">par mois après l'essai offert · Sans engagement</div>
-      </div>
+      <div class="trust-pill">Accès sur inscription</div>
     </div>
   </section>
 
@@ -607,57 +602,12 @@
   </footer>
 
   <script>
-    const demos = [
-      {
-        transcript: "« Aujourd'hui j'ai vendu 55 600 francs, payé 2 300 de zém et pris 3 500 pour la maison. »",
-        badge: "YI NGO · RELEVÉ SMT",
-        rows: [
-          ["Ventes / Produits", "55 600 FCFA"],
-          ["Achats / Charges", "2 300 FCFA"],
-          ["Retrait personnel (maison)", "3 500 FCFA"]
-        ],
-        resLabel: "Résultat d'exploitation",
-        resVal: "+53 300 FCFA",
-        date: "09/12/2026"
-      },
-      {
-        transcript: "« J'ai vendu 20 000 comptant, 12 000 à crédit et pris 40 000 de stock à crédit fournisseur. »",
-        badge: "YI NGO · RELEVÉ SMT",
-        rows: [
-          ["Ventes encaissées", "20 000 FCFA"],
-          ["Crédit client (à encaisser)", "12 000 FCFA"],
-          ["Dette fournisseur (à payer)", "40 000 FCFA"]
-        ],
-        resLabel: "Résultat d'exploitation",
-        resVal: "+20 000 FCFA",
-        date: "09/12/2026"
-      },
-      {
-        transcript: "« BILAN »",
-        badge: "YI NGO · BILAN SMT",
-        rows: [
-          ["Ventes / Produits", "1 180 000 FCFA"],
-          ["Achats / Charges", "843 000 FCFA"],
-          ["Retraits personnels", "150 000 FCFA"]
-        ],
-        resLabel: "Bénéfice d'exploitation",
-        resVal: "+337 000 FCFA",
-        date: "Période 2026 - 12"
-      }
-    ];
-    function setDemo(idx, btn) {
-      document.querySelectorAll(".demo-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      const d = demos[idx];
-      document.getElementById("demoTranscript").textContent = d.transcript;
-      document.getElementById("demoBadge").textContent = d.badge;
-      document.getElementById("demoRows").innerHTML = d.rows
-        .map(r => `<div class="yi-row"><span>${r[0]}</span><strong>${r[1]}</strong></div>`)
-        .join("");
-      document.getElementById("demoResLabel").textContent = d.resLabel;
-      document.getElementById("demoResVal").textContent = d.resVal;
-      document.getElementById("demoDate").textContent = d.date;
-    }
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        var p = document.getElementById("preloader");
+        if (p) p.classList.add("hidden");
+      }, 850);
+    });
   </script>
 </body>
 </html>
