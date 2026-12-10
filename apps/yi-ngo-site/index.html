@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yi Ngo · Suivi financier privé sur WhatsApp</title>
+  <link rel="icon" type="image/png" href="logo-yi-ngo.png" />
   <style>
     :root {
       --navy: #0F172A;
@@ -24,6 +25,24 @@
       background: #FFFFFF;
       line-height: 1.6;
       overflow-x: hidden;
+      position: relative;
+    }
+    .site-watermark {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: min(440px, 72vw);
+      height: auto;
+      opacity: 0.045;
+      pointer-events: none;
+      z-index: 0;
+      border-radius: 36px;
+      user-select: none;
+    }
+    header, .hero-wrap, .syscohada-band, section.block, .curve-band, footer {
+      position: relative;
+      z-index: 1;
     }
 
     /* Écran de chargement fluide */
@@ -454,9 +473,10 @@
   </style>
 </head>
 <body>
+  <img src="logo-yi-ngo.png" alt="" class="site-watermark" aria-hidden="true" />
   <div id="preloader" aria-hidden="true">
     <div class="loader-logo">
-      <span class="loader-badge">YN</span>
+      <img src="logo-yi-ngo.png" alt="Yi Ngo" style="width:48px;height:48px;border-radius:12px;" />
       <span>YI NGO</span>
     </div>
     <div class="loader-track"><div class="loader-bar"></div></div>
@@ -465,7 +485,7 @@
   <header>
     <div class="nav-inner">
       <a href="#" class="brand">
-        <span class="brand-mark">YN</span>
+        <img src="logo-yi-ngo.png" alt="Logo Yi Ngo" style="width:36px;height:36px;border-radius:10px;" />
         YI NGO <span class="brand-pill">Avancer</span>
       </a>
       <nav>
