@@ -37,10 +37,11 @@ jobs:
         run: |
           VITE_BASE_PATH=/REava/ npm run build:hub
           VITE_BASE_PATH=/REava/mobile/ npm run build:notes-mobile
-          mkdir -p pages-dist/mobile pages-dist/alarme
+          mkdir -p pages-dist/mobile pages-dist/alarme pages-dist/yi-ngo
           cp -r apps/reava-hub/dist/* pages-dist/
           cp -r apps/reava-notes-mobile/dist/* pages-dist/mobile/
           cp -r apps/reava-alarm/download/* pages-dist/alarme/
+          cp -r apps/yi-ngo-site/* pages-dist/yi-ngo/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
