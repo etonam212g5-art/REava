@@ -306,6 +306,29 @@
       box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
     }
 
+    .syscohada-band {
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 28px 24px;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .syscohada-band .sys-eyebrow {
+      font-size: 12px;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--sky-light);
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .syscohada-band .sys-title {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      color: #FFFFFF;
+    }
+    @media (max-width: 600px) { .syscohada-band .sys-title { font-size: 19px; } }
+
     section.block {
       max-width: 1060px;
       margin: 0 auto;
@@ -456,7 +479,6 @@
   <div class="hero-wrap">
     <section class="hero">
       <div>
-        <div class="tag"><span class="dot"></span> Norme SYSCOHADA · Système Minimal de Trésorerie</div>
         <h1>Pilotez votre activité simplement, par la voix, dans WhatsApp.</h1>
         <p class="lead">
           Yi Ngo accompagne les commerçants et artisans d'Afrique de l'Ouest dans le suivi confidentiel
@@ -475,7 +497,7 @@
             <div>Yi Ngo</div>
             <small>Espace privé</small>
           </div>
-          <div class="wa-body">
+          <div class="wa-body" style="padding: 22px 14px; gap: 14px;">
             <div class="wa-voice">
               <div class="wave-row">
                 <div class="play-dot">&#9654;</div>
@@ -486,23 +508,23 @@
                   <i style="height:17px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:10px"></i>
                 </div>
               </div>
-              <div class="voice-time">0:09 · 18:42</div>
+              <div class="voice-time">0:09 · 11:24</div>
             </div>
 
-            <div class="blurred-wrap">
-              <div class="blurred-content">
-                <div class="fake-head"></div>
-                <div class="fake-line"></div>
-                <div class="fake-line short"></div>
-                <div class="fake-line"></div>
-                <div class="fake-res"></div>
+            <div class="wa-voice" style="width: 78%;">
+              <div class="wave-row">
+                <div class="play-dot">&#9654;</div>
+                <div class="bars">
+                  <i style="height:11px"></i><i style="height:19px"></i><i style="height:13px"></i><i style="height:21px"></i>
+                  <i style="height:9px"></i><i style="height:17px"></i><i style="height:14px"></i><i style="height:20px"></i>
+                  <i style="height:10px"></i><i style="height:15px"></i><i style="height:18px"></i><i style="height:12px"></i>
+                  <i style="height:16px"></i><i style="height:9px"></i>
+                </div>
               </div>
-              <div class="lock-overlay">
-                <div class="lock-pill">Synthèse privée · Accès réservé</div>
-              </div>
+              <div class="voice-time">0:07 · 15:40</div>
             </div>
 
-            <div class="wa-voice" style="width: 72%;">
+            <div class="wa-voice" style="width: 70%;">
               <div class="wave-row">
                 <div class="play-dot">&#9654;</div>
                 <div class="bars">
@@ -517,6 +539,11 @@
         </div>
       </div>
     </section>
+  </div>
+
+  <div class="syscohada-band">
+    <div class="sys-eyebrow">Référentiel comptable officiel</div>
+    <div class="sys-title">Norme SYSCOHADA · Système Minimal de Trésorerie</div>
   </div>
 
   <section id="approche" class="block">
