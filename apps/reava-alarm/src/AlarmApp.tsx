@@ -82,6 +82,7 @@ type AlarmSourceType = 'alarm' | 'group' | 'event';
 
 interface NativeAlarmBridge {
   listAlarms?: () => string;
+  saveCustomTone?: (toneId: string, base64Data: string) => boolean;
   play?: (titleOrDefault: string, maxPlays: number) => boolean;
   stop?: () => void;
   scheduleAlarm?: (
@@ -277,6 +278,19 @@ function playDayTap() {
   } catch { /* ignore */ }
 }
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function playToneOrCustomAudio(
   toneId: string,
   toneLabel: string,
@@ -286,11 +300,25 @@ async function playToneOrCustomAudio(
 ): Promise<() => void> {
   if (toneId === 'silent') return () => {};
 
-  // 1. Custom uploaded audio from IndexedDB
+  const bridge = getNativeBridge();
+
+  // 1. Custom uploaded audio (prefer native Android file so AlarmReceiver & foreground never overlap!)
   const custom = customTones.find((c) => c.id === toneId);
   if (custom) {
+    if (bridge?.play) {
+      try {
+        const ok = bridge.play(`custom:${custom.id}`, maxPlays ?? 0);
+        if (ok) {
+          return () => {
+            try { bridge.stop?.(); } catch { /* ignore */ }
+          };
+        }
+      } catch { /* fall back to IndexedDB WebView audio */ }
+    }
     const blob = await dbGet<Blob>('kv', custom.blobKey);
     if (blob) {
+      // Stop any native ringtone before WebView audio starts so 2 sounds NEVER overlap
+      try { bridge?.stop?.(); } catch { /* ignore */ }
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       let playsLeft = maxPlays ?? Infinity;
@@ -321,7 +349,6 @@ async function playToneOrCustomAudio(
   }
 
   // 2. Native Android RingtoneManager bridge (plays the EXACT 100% real system alarm file on the user's phone!)
-  const bridge = getNativeBridge();
   if (bridge?.play) {
     const query = toneId === 'default' ? 'default' : toneLabel;
     try {
@@ -1150,6 +1177,32 @@ export function AlarmApp() {
     }
   };
 
+  const getNativeToneParam = (toneId: string): string => {
+    const custom = customTones.find((c) => c.id === toneId);
+    if (custom) return `custom:${custom.id}`;
+    return getToneLabel(toneId);
+  };
+
+  // Sync any existing IndexedDB custom audio tones into native Android filesDir once
+  useEffect(() => {
+    const bridge = getNativeBridge();
+    if (!bridge?.saveCustomTone || customTones.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const c of customTones) {
+        if (cancelled) return;
+        try {
+          const blob = await dbGet<Blob>('kv', c.blobKey);
+          if (blob) {
+            const b64 = await blobToBase64(blob);
+            if (!cancelled && b64) bridge.saveCustomTone?.(c.id, b64);
+          }
+        } catch { /* ignore */ }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [customTones]);
+
   // Sync upcoming alarms + events to native Android AlarmManager (works even when screen is locked!)
   useEffect(() => {
     const bridge = getNativeBridge();
@@ -1172,7 +1225,7 @@ export function AlarmApp() {
           const dayIdx = (cand.getDay() + 6) % 7;
           if (a.days.length === 0 || a.days.includes(dayIdx)) {
             const src: AlarmSourceType = a.groupIds.length > 0 ? 'group' : 'alarm';
-            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getToneLabel(a.tone), a.vibrate !== false, a.snoozeMin || 10, '', src);
+            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getNativeToneParam(a.tone), a.vibrate !== false, a.snoozeMin || 10, '', src);
             break;
           }
         }
@@ -1198,7 +1251,7 @@ export function AlarmApp() {
             target = d0.getTime() > nowDate.getTime() + 1000 ? d0 : new Date(nowDate.getFullYear() + 1, em - 1, ed, hh, mm, 0, 0);
           }
           if (target) {
-            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getToneLabel(ev.tone), true, 10, ev.notes || '', 'event');
+            bridge.scheduleAlarm?.(code++, target.getTime(), ev.title, getNativeToneParam(ev.tone), true, 10, ev.notes || '', 'event');
           }
         });
       });
@@ -1401,6 +1454,13 @@ export function AlarmApp() {
     const id = `custom-${Date.now()}`;
     const blobKey = `alarm-audio-${id}`;
     await dbSet('kv', blobKey, file);
+    try {
+      const bridge = getNativeBridge();
+      if (bridge?.saveCustomTone) {
+        const b64 = await blobToBase64(file);
+        if (b64) bridge.saveCustomTone(id, b64);
+      }
+    } catch { /* ignore */ }
     const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 32);
     const nextList = [...customTones, { id, name: cleanName, blobKey }];
     setCustomTones(nextList);
