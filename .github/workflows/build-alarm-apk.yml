@@ -214,7 +214,7 @@ jobs:
               private void showMandatoryNotifDialog() {{
                   try {{
                       if (mandatoryNotifDialog != null && mandatoryNotifDialog.isShowing()) return;
-                      boolean fr = ReavaAlarmReceiver.isFrench();
+                      boolean fr = Locale.getDefault().getLanguage().toLowerCase(Locale.ROOT).startsWith("fr");
                       mandatoryNotifDialog = new AlertDialog.Builder(this)
                           .setTitle(fr ? "Notifications obligatoires" : "Notifications Required")
                           .setMessage(fr
