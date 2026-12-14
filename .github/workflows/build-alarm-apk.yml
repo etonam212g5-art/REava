@@ -271,14 +271,18 @@ jobs:
               }}
 
               private synchronized void stopActivePlayer() {{
-                  ReavaAlarmReceiver.stopRinging(this);
+                  try {{
+                      if (ReavaAlarmReceiver.isRinging()) {{
+                          ReavaAlarmReceiver.stopRinging(this);
+                      }}
+                  }} catch (Throwable ignored) {{}}
                   if (activePlayer != null) {{
                       try {{
                           if (activePlayer.isPlaying()) activePlayer.stop();
-                      }} catch (Exception ignored) {{}}
+                      }} catch (Throwable ignored) {{}}
                       try {{
                           activePlayer.release();
-                      }} catch (Exception ignored) {{}}
+                      }} catch (Throwable ignored) {{}}
                       activePlayer = null;
                   }}
               }}
@@ -292,36 +296,36 @@ jobs:
               }}
 
               private synchronized boolean playNativeAlarm(String titleOrDefault, final int maxPlays) {{
-                  stopActivePlayer();
-                  File customFile = null;
-                  if (titleOrDefault != null && titleOrDefault.startsWith("custom:")) {{
-                      File f = getCustomToneFile(titleOrDefault.substring(7));
-                      if (f != null && f.exists() && f.length() > 0) {{
-                          customFile = f;
-                      }} else {{
-                          return false;
+                  try {{
+                      stopActivePlayer();
+                      File customFile = null;
+                      if (titleOrDefault != null && titleOrDefault.startsWith("custom:")) {{
+                          File f = getCustomToneFile(titleOrDefault.substring(7));
+                          if (f != null && f.exists() && f.length() > 0) {{
+                              customFile = f;
+                          }} else {{
+                              return false;
+                          }}
                       }}
-                  }}
-                  Uri targetUri = null;
-                  if (customFile == null) {{
-                      if (alarmUriMap.isEmpty()) loadDeviceAlarms();
-                      String key = titleOrDefault == null ? "" : titleOrDefault.trim().toLowerCase();
-                      if (key.isEmpty() || key.equals("default") || key.startsWith("default ") || key.startsWith("par défaut") || key.startsWith("par defaut")) {{
-                          targetUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                      }} else {{
-                          targetUri = alarmUriMap.get(key);
-                          if (targetUri == null) {{
-                              for (Map.Entry<String, Uri> e : alarmUriMap.entrySet()) {{
-                                  if (e.getKey().contains(key) || key.contains(e.getKey())) {{
-                                      targetUri = e.getValue();
-                                      break;
+                      Uri targetUri = null;
+                      if (customFile == null) {{
+                          if (alarmUriMap.isEmpty()) loadDeviceAlarms();
+                          String key = titleOrDefault == null ? "" : titleOrDefault.trim().toLowerCase();
+                          if (key.isEmpty() || key.equals("default") || key.startsWith("default ") || key.startsWith("par défaut") || key.startsWith("par defaut")) {{
+                              targetUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                          }} else {{
+                              targetUri = alarmUriMap.get(key);
+                              if (targetUri == null) {{
+                                  for (Map.Entry<String, Uri> e : alarmUriMap.entrySet()) {{
+                                      if (e.getKey().contains(key) || key.contains(e.getKey())) {{
+                                          targetUri = e.getValue();
+                                          break;
+                                      }}
                                   }}
                               }}
                           }}
+                          if (targetUri == null) return false;
                       }}
-                      if (targetUri == null) return false;
-                  }}
-                  try {{
                       final MediaPlayer mp = new MediaPlayer();
                       mp.setAudioAttributes(
                           new AudioAttributes.Builder()
@@ -347,7 +351,7 @@ jobs:
                                       try {{
                                           player.seekTo(0);
                                           player.start();
-                                      }} catch (Exception ignored) {{
+                                      }} catch (Throwable ignored) {{
                                           stopActivePlayer();
                                       }}
                                   }} else {{
@@ -360,7 +364,7 @@ jobs:
                       mp.start();
                       activePlayer = mp;
                       return true;
-                  }} catch (Exception e) {{
+                  }} catch (Throwable e) {{
                       stopActivePlayer();
                       return false;
                   }}
@@ -423,19 +427,34 @@ jobs:
                   }}
 
                   @JavascriptInterface
-                  public boolean saveCustomTone(String toneId, String base64Data) {{
+                  public boolean hasCustomTone(String toneId) {{
                       try {{
-                          if (toneId == null || base64Data == null || base64Data.isEmpty()) return false;
+                          File f = getCustomToneFile(toneId);
+                          return f != null && f.exists() && f.length() > 0;
+                      }} catch (Throwable e) {{
+                          return false;
+                      }}
+                  }}
+
+                  @JavascriptInterface
+                  public boolean saveCustomToneChunk(String toneId, String base64Chunk, boolean append) {{
+                      try {{
+                          if (toneId == null || base64Chunk == null || base64Chunk.isEmpty()) return false;
                           File f = getCustomToneFile(toneId);
                           if (f == null) return false;
-                          byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
-                          try (FileOutputStream fos = new FileOutputStream(f)) {{
+                          byte[] bytes = Base64.decode(base64Chunk, Base64.DEFAULT);
+                          try (FileOutputStream fos = new FileOutputStream(f, append)) {{
                               fos.write(bytes);
                           }}
                           return true;
-                      }} catch (Exception e) {{
+                      }} catch (Throwable e) {{
                           return false;
                       }}
+                  }}
+
+                  @JavascriptInterface
+                  public boolean saveCustomTone(String toneId, String base64Data) {{
+                      return saveCustomToneChunk(toneId, base64Data, false);
                   }}
 
                   @JavascriptInterface

@@ -82,6 +82,8 @@ type AlarmSourceType = 'alarm' | 'group' | 'event';
 
 interface NativeAlarmBridge {
   listAlarms?: () => string;
+  hasCustomTone?: (toneId: string) => boolean;
+  saveCustomToneChunk?: (toneId: string, base64Chunk: string, append: boolean) => boolean;
   saveCustomTone?: (toneId: string, base64Data: string) => boolean;
   play?: (titleOrDefault: string, maxPlays: number) => boolean;
   stop?: () => void;
@@ -289,6 +291,34 @@ function blobToBase64(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+async function saveCustomToneToNative(bridge: NativeAlarmBridge | null, toneId: string, blob: Blob): Promise<boolean> {
+  if (!bridge || (!bridge.saveCustomToneChunk && !bridge.saveCustomTone)) return false;
+  if (blob.size <= 0 || blob.size > 12 * 1024 * 1024) return false;
+  try {
+    if (bridge.hasCustomTone?.(toneId)) return true;
+    const CHUNK_BYTES = 180 * 1024; // 180 KB raw (~240 KB base64) — never hits Android WebView JNI/OOM limit!
+    if (bridge.saveCustomToneChunk) {
+      let offset = 0;
+      let isFirst = true;
+      while (offset < blob.size) {
+        const slice = blob.slice(offset, Math.min(blob.size, offset + CHUNK_BYTES));
+        const b64 = await blobToBase64(slice);
+        if (!b64) return false;
+        const ok = bridge.saveCustomToneChunk(toneId, b64, !isFirst);
+        if (!ok) return false;
+        isFirst = false;
+        offset += CHUNK_BYTES;
+      }
+      return true;
+    }
+    if (blob.size <= 512 * 1024 && bridge.saveCustomTone) {
+      const b64 = await blobToBase64(blob);
+      return Boolean(b64 && bridge.saveCustomTone(toneId, b64));
+    }
+  } catch { /* ignore */ }
+  return false;
 }
 
 async function playToneOrCustomAudio(
@@ -1183,19 +1213,19 @@ export function AlarmApp() {
     return getToneLabel(toneId);
   };
 
-  // Sync any existing IndexedDB custom audio tones into native Android filesDir once
+  // Sync any existing IndexedDB custom audio tones into native Android filesDir safely in 180 KB chunks
   useEffect(() => {
     const bridge = getNativeBridge();
-    if (!bridge?.saveCustomTone || customTones.length === 0) return;
+    if ((!bridge?.saveCustomToneChunk && !bridge?.saveCustomTone) || customTones.length === 0) return;
     let cancelled = false;
     (async () => {
       for (const c of customTones) {
         if (cancelled) return;
         try {
+          if (bridge.hasCustomTone?.(c.id)) continue;
           const blob = await dbGet<Blob>('kv', c.blobKey);
-          if (blob) {
-            const b64 = await blobToBase64(blob);
-            if (!cancelled && b64) bridge.saveCustomTone?.(c.id, b64);
+          if (blob && !cancelled) {
+            await saveCustomToneToNative(bridge, c.id, blob);
           }
         } catch { /* ignore */ }
       }
@@ -1455,11 +1485,7 @@ export function AlarmApp() {
     const blobKey = `alarm-audio-${id}`;
     await dbSet('kv', blobKey, file);
     try {
-      const bridge = getNativeBridge();
-      if (bridge?.saveCustomTone) {
-        const b64 = await blobToBase64(file);
-        if (b64) bridge.saveCustomTone(id, b64);
-      }
+      await saveCustomToneToNative(getNativeBridge(), id, file);
     } catch { /* ignore */ }
     const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 32);
     const nextList = [...customTones, { id, name: cleanName, blobKey }];
