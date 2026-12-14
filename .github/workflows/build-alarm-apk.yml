@@ -129,6 +129,7 @@ jobs:
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import androidx.core.app.ActivityCompat;
+          import androidx.core.app.NotificationManagerCompat;
           import androidx.core.content.ContextCompat;
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
@@ -146,6 +147,8 @@ jobs:
               private static WeakReference<MainActivity> activeRef = new WeakReference<>(null);
               private static volatile boolean appInForeground = false;
               private MediaPlayer activePlayer = null;
+              private AlertDialog mandatoryNotifDialog = null;
+              private boolean notifRequestedOnce = false;
               private final Map<String, Uri> alarmUriMap = new HashMap<>();
               private final Set<Integer> scheduledCodes = new HashSet<>();
 
@@ -181,10 +184,80 @@ jobs:
                   }}
               }}
 
+              private boolean areNotificationsTrulyEnabled() {{
+                  try {{
+                      if (Build.VERSION.SDK_INT >= 33) {{
+                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {{
+                              return false;
+                          }}
+                      }}
+                      return NotificationManagerCompat.from(this).areNotificationsEnabled();
+                  }} catch (Throwable e) {{
+                      return true;
+                  }}
+              }}
+
+              private void openAppNotificationSettings() {{
+                  try {{
+                      Intent intent = new Intent();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                          intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                          intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                      }} else {{
+                          intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                          intent.setData(Uri.parse("package:" + getPackageName()));
+                      }}
+                      startActivity(intent);
+                  }} catch (Throwable ignored) {{}}
+              }}
+
+              private void showMandatoryNotifDialog() {{
+                  try {{
+                      if (mandatoryNotifDialog != null && mandatoryNotifDialog.isShowing()) return;
+                      boolean fr = ReavaAlarmReceiver.isFrench();
+                      mandatoryNotifDialog = new AlertDialog.Builder(this)
+                          .setTitle(fr ? "Notifications obligatoires" : "Notifications Required")
+                          .setMessage(fr
+                              ? "Pour que vos alarmes sonnent de manière fiable et puissent être arrêtées même écran verrouillé, les notifications REava Alarme doivent être activées."
+                              : "To ensure your alarms ring reliably and can be stopped even on a locked screen, REava Alarm notifications must be enabled.")
+                          .setCancelable(false)
+                          .setPositiveButton(fr ? "Activer maintenant" : "Enable Now", (dialog, which) -> {{
+                              if (Build.VERSION.SDK_INT >= 33 && ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS)) {{
+                                  ActivityCompat.requestPermissions(this, new String[]{{ Manifest.permission.POST_NOTIFICATIONS }}, 701);
+                              }} else {{
+                                  openAppNotificationSettings();
+                              }}
+                          }})
+                          .create();
+                      mandatoryNotifDialog.show();
+                  }} catch (Throwable ignored) {{}}
+              }}
+
               private void requestNotifPermissionIfNeeded() {{
-                  if (Build.VERSION.SDK_INT >= 33) {{
-                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {{
-                          ActivityCompat.requestPermissions(this, new String[]{{ Manifest.permission.POST_NOTIFICATIONS }}, 701);
+                  if (areNotificationsTrulyEnabled()) {{
+                      if (mandatoryNotifDialog != null && mandatoryNotifDialog.isShowing()) {{
+                          try {{ mandatoryNotifDialog.dismiss(); }} catch (Throwable ignored) {{}}
+                      }}
+                      return;
+                  }}
+                  if (Build.VERSION.SDK_INT >= 33 && !notifRequestedOnce) {{
+                      notifRequestedOnce = true;
+                      ActivityCompat.requestPermissions(this, new String[]{{ Manifest.permission.POST_NOTIFICATIONS }}, 701);
+                  }} else {{
+                      showMandatoryNotifDialog();
+                  }}
+              }}
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {{
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == 701) {{
+                      if (areNotificationsTrulyEnabled()) {{
+                          if (mandatoryNotifDialog != null && mandatoryNotifDialog.isShowing()) {{
+                              try {{ mandatoryNotifDialog.dismiss(); }} catch (Throwable ignored) {{}}
+                          }}
+                      }} else {{
+                          showMandatoryNotifDialog();
                       }}
                   }}
               }}
@@ -196,6 +269,7 @@ jobs:
                   activeRef = new WeakReference<>(this);
                   setVolumeControlStream(AudioManager.STREAM_ALARM);
                   applyPureWhiteSystemBars();
+                  requestNotifPermissionIfNeeded();
               }}
 
               @Override

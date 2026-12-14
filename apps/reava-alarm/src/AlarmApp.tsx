@@ -1207,6 +1207,14 @@ export function AlarmApp() {
     }
   };
 
+  const getEffectiveAlarmTone = (a: AlarmItem): string => {
+    if (a.groupIds && a.groupIds.length > 0) {
+      const grp = groups.find((g) => a.groupIds.includes(g.id) && g.enabled) || groups.find((g) => a.groupIds.includes(g.id));
+      if (grp && grp.tone) return grp.tone;
+    }
+    return a.tone;
+  };
+
   const getNativeToneParam = (toneId: string): string => {
     const custom = customTones.find((c) => c.id === toneId);
     if (custom) return `custom:${custom.id}`;
@@ -1255,7 +1263,7 @@ export function AlarmApp() {
           const dayIdx = (cand.getDay() + 6) % 7;
           if (a.days.length === 0 || a.days.includes(dayIdx)) {
             const src: AlarmSourceType = a.groupIds.length > 0 ? 'group' : 'alarm';
-            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getNativeToneParam(a.tone), a.vibrate !== false, a.snoozeMin || 10, '', src);
+            bridge.scheduleAlarm?.(code++, cand.getTime(), a.label || T.alarmFallbackTitle, getNativeToneParam(getEffectiveAlarmTone(a)), a.vibrate !== false, a.snoozeMin || 10, '', src);
             break;
           }
         }
@@ -1286,7 +1294,7 @@ export function AlarmApp() {
         });
       });
     } catch { /* ignore */ }
-  }, [alarms, events, deviceTones, customTones]);
+  }, [alarms, groups, events, deviceTones, customTones]);
 
   // Live trigger check (500ms interval, NEVER depends on getSeconds() === 0 so alarms NEVER skip!)
   useEffect(() => {
@@ -1305,7 +1313,7 @@ export function AlarmApp() {
           void triggerRing({
             time: matchAlarm.time,
             title: matchAlarm.label || T.alarmFallbackTitle,
-            tone: matchAlarm.tone,
+            tone: getEffectiveAlarmTone(matchAlarm),
             snoozeMin: matchAlarm.snoozeMin,
             vibrate: matchAlarm.vibrate,
             sourceType: matchAlarm.groupIds.length > 0 ? 'group' : 'alarm',
@@ -1337,7 +1345,7 @@ export function AlarmApp() {
     };
     const id = setInterval(checkNow, 500);
     return () => clearInterval(id);
-  }, [alarms, events, customTones, toneManifest, deviceTones]);
+  }, [alarms, groups, events, customTones, toneManifest, deviceTones]);
 
   const triggerRing = async (payload: { time: string; title: string; notes?: string; tone: string; snoozeMin: number; vibrate?: boolean; sourceType: AlarmSourceType }) => {
     previewStopRef.current?.();
@@ -1701,12 +1709,12 @@ export function AlarmApp() {
             const match = grpDraftAlarms.find((d) => d.id === a.id);
             if (!match) return a;
             const nextGroups = a.groupIds.includes(id) ? a.groupIds : [...a.groupIds, id];
-            return { ...match, groupIds: nextGroups, enabled: match.enabled };
+            return { ...match, tone: grpTone, groupIds: nextGroups, enabled: match.enabled };
           });
         const existingIds = new Set(kept.map((a) => a.id));
         const newlyAdded = grpDraftAlarms
           .filter((d) => !existingIds.has(d.id))
-          .map((d) => ({ ...d, groupIds: [id], enabled: d.enabled }));
+          .map((d) => ({ ...d, tone: grpTone, groupIds: [id], enabled: d.enabled }));
         return [...kept, ...newlyAdded].sort((a, b) => a.time.localeCompare(b.time));
       });
     } else {
